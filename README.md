@@ -204,7 +204,8 @@ AI解析の低確信度（<0.6）項目は初期状態でチェックが外れ�
 npm install          # 依存関係
 npm run dev          # ブラウザでUIデモ（デモデータ）
 npm run dev:desktop  # Vite + Electron（実ファイルシステム）
-npm run build        # 型チェック + 本番ビルド
+npm run build:native # Rust製のネイティブ補助（aifs-core）をビルド
+npm run build        # ネイティブ補助 + 型チェック + 本番ビルド
 npm run smoke        # バックエンドのスモークテスト（一覧/SQLite/安全検証）
 npm run smoke:ai     # AIパイプラインのテスト（ローカルOpenAI互換モックサーバー使用）
 npm run e2e:files    # 実画像/動画で一覧・サムネ・移動/コピー・ごみ箱・横断・Undo を検証
@@ -241,6 +242,23 @@ npm run dist:portable # ポータブル exe だけ作る
   `appfile://` プロトコルとサムネイル/ごみ箱/DPAPI は通常どおり動作する。
 - インストール版・ポータブル版とも、データは `%APPDATA%/AI File Studio/` に保存される
   （アンインストールしても残る）。
+
+## 10.6 Rust のネイティブ補助（任意）
+
+`native/aifs-core` は Rust で書いた小さな実行ファイルで、フォルダ容量の集計を担当する。
+Electron の main プロセスは `native/bin/aifs-core.exe` を見つけたときだけこれを使い、
+無いときは従来どおり JavaScript で数える（無くてもアプリは動く）。
+
+```bash
+npm run build:native   # cargo build --release → native/bin/aifs-core.exe へコピー
+native/bin/aifs-core.exe folder-size "L:/some/folder" 40000 5000
+# → {"path":"...","bytes":150234,"files":16,"dirs":4,"complete":true,"elapsedMs":79,"native":true}
+```
+
+- 依存クレートなし（std のみ）。`Cargo.toml` の `profile.release` は `opt-level = "z"`、LTO、`strip`。
+- パッケージ版には `extraResources` で `resources/native/aifs-core.exe` として入る。
+- Rust が入っていない PC では `npm run build:native` が警告だけ出して終わり、ビルドは続行する。
+  Rust の導入は <https://rustup.rs> の `rustup-init.exe`（`--default-toolchain stable --profile minimal`）。
 
 ## 11. 実機検証（2026-11-28 / Windows 11・Ryzen AI 9 HX 370）
 

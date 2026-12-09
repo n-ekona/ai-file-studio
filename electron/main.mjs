@@ -414,7 +414,11 @@ function registerIpc() {
     };
   });
 
-  handle("app:settings", async (patch) => writeSettings(services.db, patch));
+  handle("app:settings", async (patch) => {
+    const next = writeSettings(services.db, patch);
+    if (patch && patch.theme) applyWindowTheme(services.win, patch.theme);
+    return next;
+  });
 
   // --- filesystem ------------------------------------------------------------
   handle("fs:list", async (args) => fsSvc.listFolder(args.path, args.options || {}));
@@ -879,8 +883,29 @@ function saveWindowState(win) {
   }
 }
 
+// Liquid glass shows the real desktop behind the window: Windows 11 acrylic blurs it.
+// The other themes keep the opaque dark backdrop.
+function applyWindowTheme(win, theme) {
+  if (!win || win.isDestroyed()) return;
+  const glass = theme === "glass";
+  try {
+    win.setBackgroundColor(glass ? "#00000000" : "#0d0f13");
+  } catch {
+    /* theme is best-effort */
+  }
+  if (process.platform === "win32" && typeof win.setBackgroundMaterial === "function") {
+    try {
+      win.setBackgroundMaterial(glass ? "acrylic" : "none");
+    } catch {
+      /* older Windows builds reject the material */
+    }
+  }
+}
+
 function createWindow() {
   const saved = readWindowState();
+  const theme = readSettings(services.db).theme || "dark";
+  const glass = theme === "glass";
   const win = new BrowserWindow({
     width: saved?.width ?? 1500,
     height: saved?.height ?? 940,
@@ -889,7 +914,9 @@ function createWindow() {
       : {}),
     minWidth: 1040,
     minHeight: 640,
-    backgroundColor: "#0d0f13",
+    backgroundColor: glass ? "#00000000" : "#0d0f13",
+    // Acrylic blurs the desktop behind the window; only the glass theme wants that.
+    ...(process.platform === "win32" ? { backgroundMaterial: glass ? "acrylic" : "none" } : {}),
     show: false,
     title: "AI File Studio",
     // Frameless: the app draws its own title bar and caption buttons, so the window
@@ -914,7 +941,10 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win.setMenuBarVisibility(false);
   if (saved?.maximized) win.maximize();
-  win.once("ready-to-show", () => win.show());
+  win.once("ready-to-show", () => {
+    applyWindowTheme(win, theme);
+    win.show();
+  });
 
   // Remember the last window size/position (debounced while dragging).
   let saveTimer = null;

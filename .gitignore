@@ -13,3 +13,4 @@ ios/*.xcworkspace/
 release-portable/
 release-*/
 *.exe
+native/aifs-core/target/

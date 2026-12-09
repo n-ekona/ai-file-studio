@@ -969,33 +969,47 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 .status-left { overflow: hidden; }
 
 /* --- liquid glass theme ------------------------------------------------------ */
+/* Deep purple + warm neon orange. The window itself is acrylic (see main.mjs), so the
+   desktop shows through the app. Every surface stays translucent on purpose. */
 [data-theme="glass"] {
-  --bg: #0a1020;
-  --bg-elev: rgba(20, 30, 48, 0.42);
-  --panel: rgba(18, 27, 44, 0.42);
-  --panel-2: rgba(255, 255, 255, 0.06);
-  --elev: rgba(255, 255, 255, 0.09);
-  --line: rgba(255, 255, 255, 0.13);
-  --line-soft: rgba(255, 255, 255, 0.07);
-  --text: #eef4ff;
-  --text-2: #c7d4e8;
-  --muted: #8fa1bd;
-  --accent: #7cc8ff;
-  --accent-2: #b28bff;
-  --accent-soft: rgba(124, 200, 255, 0.18);
-  --shadow: 0 22px 60px rgba(2, 8, 20, 0.55);
+  --bg: transparent;
+  --bg-elev: rgba(32, 15, 56, 0.34);
+  --panel: rgba(34, 17, 60, 0.30);
+  --panel-2: rgba(255, 255, 255, 0.08);
+  --elev: rgba(255, 255, 255, 0.13);
+  --line: rgba(255, 255, 255, 0.17);
+  --line-soft: rgba(255, 255, 255, 0.09);
+  --text: #f8f2ff;
+  --text-2: #ddd0f2;
+  --muted: #ab9dc6;
+  --accent: #ffa15a;
+  --accent-2: #b57bff;
+  --accent-soft: rgba(255, 161, 90, 0.20);
+  --shadow: 0 24px 70px rgba(16, 2, 36, 0.55);
+  color-scheme: dark;
 }
-[data-theme="glass"] body {
+[data-theme="glass"],
+[data-theme="glass"] body { background: transparent; }
+
+/* Neon wash over the blurred desktop. Kept off the input layer. */
+[data-theme="glass"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
   background:
-    radial-gradient(1200px 700px at 12% -10%, rgba(124, 200, 255, 0.30), transparent 60%),
-    radial-gradient(1000px 620px at 92% 8%, rgba(178, 139, 255, 0.28), transparent 62%),
-    radial-gradient(900px 700px at 50% 112%, rgba(90, 240, 200, 0.18), transparent 60%),
-    linear-gradient(160deg, #0a1020, #101a2e 55%, #0b1222);
-  background-attachment: fixed;
+    radial-gradient(900px 620px at 6% -10%, rgba(181, 123, 255, 0.36), transparent 62%),
+    radial-gradient(780px 540px at 98% 2%, rgba(255, 161, 90, 0.32), transparent 60%),
+    radial-gradient(920px 720px at 58% 112%, rgba(128, 62, 244, 0.30), transparent 64%),
+    linear-gradient(155deg, rgba(26, 9, 46, 0.42), rgba(40, 13, 50, 0.22) 55%, rgba(16, 6, 32, 0.42));
 }
+[data-theme="glass"] #root { position: relative; z-index: 1; height: 100%; }
+
 [data-theme="glass"] .app,
 [data-theme="glass"] .workspace,
 [data-theme="glass"] .center { background: transparent; }
+
 [data-theme="glass"] .sidebar,
 [data-theme="glass"] .toolbar,
 [data-theme="glass"] .statusbar,
@@ -1005,22 +1019,100 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 [data-theme="glass"] .tabbar,
 [data-theme="glass"] .preview {
   background-color: var(--panel);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.01) 42%, rgba(0, 0, 0, 0.10));
   border-color: var(--line);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
+
 [data-theme="glass"] .card {
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 8px 24px rgba(2, 8, 20, 0.28);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 30px rgba(16, 2, 36, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
 }
+
+/* The file tile used a hard-coded dark gradient; let the desktop show through it too. */
+[data-theme="glass"] .card-thumb {
+  background-image: linear-gradient(150deg, rgba(255, 255, 255, 0.16), rgba(116, 60, 176, 0.18) 58%, rgba(255, 150, 90, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+[data-theme="glass"] .media-box,
+[data-theme="glass"] .wave-wrap {
+  background-image: linear-gradient(160deg, rgba(42, 21, 68, 0.62), rgba(20, 10, 34, 0.62));
+}
+
 [data-theme="glass"] .modal,
 [data-theme="glass"] .context-menu {
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  background-image: linear-gradient(180deg, rgba(58, 28, 92, 0.62), rgba(28, 12, 48, 0.62));
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
 }
+
+/* Glossy frosted buttons: top highlight, soft edge, colour only in the border glow. */
+[data-theme="glass"] .btn,
+[data-theme="glass"] .icon-btn,
+[data-theme="glass"] .segmented,
+[data-theme="glass"] .toolbar-search,
+[data-theme="glass"] .subfolder-row,
+[data-theme="glass"] input:not([type="checkbox"]),
+[data-theme="glass"] select,
+[data-theme="glass"] textarea {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background-color: rgba(255, 255, 255, 0.07);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.05) 46%, rgba(0, 0, 0, 0.12));
+  box-shadow:
+    0 8px 20px rgba(16, 2, 36, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  transition: box-shadow 140ms ease, border-color 140ms ease, transform 140ms ease, background-color 140ms ease;
+}
+[data-theme="glass"] .btn:hover,
+[data-theme="glass"] .icon-btn:hover,
+[data-theme="glass"] .subfolder-row:hover {
+  border-color: rgba(255, 173, 110, 0.55);
+  background-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 10px 26px rgba(255, 120, 60, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.70);
+}
+[data-theme="glass"] .btn:active,
+[data-theme="glass"] .icon-btn:active { transform: translateY(1px); }
+
+[data-theme="glass"] .btn.primary,
+[data-theme="glass"] .side-pin-add,
+[data-theme="glass"] .btn.active {
+  color: #fff6ef;
+  font-weight: 600;
+  border-color: rgba(255, 193, 141, 0.60);
+  background-color: transparent;
+  background-image: linear-gradient(150deg, rgba(255, 186, 118, 0.95), rgba(238, 112, 84, 0.92) 46%, rgba(151, 74, 226, 0.92));
+  box-shadow:
+    0 12px 30px rgba(232, 88, 62, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.16) inset,
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+[data-theme="glass"] .btn.primary:hover,
+[data-theme="glass"] .side-pin-add:hover,
+[data-theme="glass"] .btn.active:hover {
+  background-image: linear-gradient(150deg, rgba(255, 201, 140, 0.98), rgba(248, 128, 96, 0.95) 46%, rgba(166, 88, 240, 0.95));
+  box-shadow:
+    0 14px 36px rgba(255, 120, 60, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="glass"] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+}
+[data-theme="glass"] ::-webkit-scrollbar-thumb:hover { background: rgba(255, 173, 110, 0.55); }
 
 /* --- workspace image icon ---------------------------------------------------- */
 .ws-avatar { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; }

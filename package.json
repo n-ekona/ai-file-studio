@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "dev:desktop": "concurrently -k -n VITE,ELECTRON -c cyan,magenta \"vite --host 127.0.0.1\" \"wait-on tcp:127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
-    "build": "tsc --noEmit && vite build && electron-builder --win",
+    "build": "node scripts/build-native.mjs && tsc --noEmit && vite build && electron-builder --win",
     "typecheck": "tsc --noEmit",
     "start": "electron .",
     "pack": "npm run build && electron-builder --win --dir",
@@ -18,7 +18,8 @@
     "smoke:ai": "node scripts/ai-smoke.mjs",
     "e2e:files": "electron scripts/e2e-real.mjs",
     "e2e:lemonade": "electron scripts/lemonade-real.mjs",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "build:native": "node scripts/build-native.mjs"
   },
   "dependencies": {
     "pdfjs-dist": "^6.5.438",
@@ -76,7 +77,16 @@
     },
     "portable": {
       "artifactName": "AI-File-Studio-Portable-${version}.${ext}"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "native/bin",
+        "to": "native",
+        "filter": [
+          "aifs-core.exe"
+        ]
+      }
+    ]
   },
   "devDependencies": {
     "@types/react": "^18.3.12",

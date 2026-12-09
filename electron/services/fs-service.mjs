@@ -6,6 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { kindOf, extOf, isTextPreviewable } from "./kinds.mjs";
 
 const collator = new Intl.Collator(["ja", "en"], { numeric: true, sensitivity: "base" });
@@ -287,6 +288,54 @@ function driveInfoUsage(root) {
   });
 }
 
+const nativeDir = path.dirname(fileURLToPath(import.meta.url));
+
+/** The Rust helper (native/aifs-core). Optional: empty string when it is not built. */
+const nativeExe = (() => {
+  const exe = process.platform === "win32" ? "aifs-core.exe" : "aifs-core";
+  const candidates = [
+    process.env.AIFS_NATIVE || "",
+    process.resourcesPath ? path.join(process.resourcesPath, "native", exe) : "",
+    path.join(nativeDir, "..", "..", "native", "bin", exe),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {
+      /* keep looking */
+    }
+  }
+  return "";
+})();
+
+/** Walks a folder with the Rust helper. Resolves null when the helper is unavailable. */
+function nativeFolderSize(dir, limit, timeBudget) {
+  if (!nativeExe) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile(
+      nativeExe,
+      ["folder-size", dir, String(limit), String(timeBudget)],
+      { windowsHide: true, timeout: timeBudget + 5000, maxBuffer: 1 << 16 },
+      (err, stdout) => {
+        if (err) return resolve(null);
+        try {
+          const value = JSON.parse(String(stdout));
+          if (!value || typeof value.bytes !== "number") return resolve(null);
+          resolve({
+            path: dir,
+            bytes: value.bytes,
+            files: value.files,
+            dirs: value.dirs,
+            complete: !!value.complete,
+          });
+        } catch {
+          resolve(null);
+        }
+      },
+    );
+  });
+}
+
 /** Used / free bytes of the volume that holds `target`. */
 export async function diskUsage(target) {
   const root = volumeRoot(target);
@@ -328,6 +377,11 @@ export async function folderSize(target, { limit = 40000, timeBudget = 5000, for
   if (!dir) return null;
   const hit = folderSizeCache.get(dir);
   if (!force && hit && Date.now() - hit.at < FOLDER_SIZE_TTL) return hit.value;
+  const native = await nativeFolderSize(dir, limit, timeBudget);
+  if (native) {
+    folderSizeCache.set(dir, { at: Date.now(), value: native });
+    return native;
+  }
   const started = Date.now();
   let bytes = 0;
   let files = 0;
