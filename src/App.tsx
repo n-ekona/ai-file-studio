@@ -63,7 +63,12 @@ export default function App() {
   useEffect(() => {
     const api = useStudio.getState().api;
     if (!api) return;
-    const offIndex = api.onIndexProgress((p) => useStudio.setState({ scanProgress: p }));
+    const offIndex = api.onIndexProgress((p) => {
+      // The main process closes a scan with one { done: true } message. Keeping it left the
+      // status bar spinning "インデックス 0件" forever after the first launch scan.
+      const done = Boolean((p as unknown as { done?: boolean })?.done);
+      useStudio.setState({ scanProgress: done ? null : p });
+    });
     const offAi = api.onAiProgress((p) => useStudio.setState({ aiProgress: p, aiAnalyzing: p.file ? `解析中… ${(p.index ?? 0) + 1}/${p.total ?? 0}` : null }));
     return () => {
       offIndex();

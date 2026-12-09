@@ -174,7 +174,7 @@ export interface DirListing {
 }
 
 export interface AppSettings {
-  theme: "dark" | "light";
+  theme: "dark" | "light" | "glass";
   thumbSize: number;
   viewMode: "grid" | "list" | "details";
   sort: string;

@@ -124,9 +124,13 @@ export function Sidebar() {
           {workspaces.map((ws, index) => (
             <div key={ws.id} className={`side-item ws ${activeWorkspace === ws.id ? "active" : ""}`}>
               <button className="side-item-main" onClick={() => void useStudio.getState().openWorkspace(ws.id)} title={ws.roots.join("\n")}>
-                <span className="ws-icon" style={{ color: ws.color }}>
-                  {ws.icon || "⭐"}
-                </span>
+                {ws.icon?.startsWith("img:") ? (
+                  <img className="ws-avatar" src={useStudio.getState().api?.fileUrl(ws.icon.slice(4))} alt="" />
+                ) : (
+                  <span className="ws-icon" style={{ color: ws.color }}>
+                    {ws.icon || "⭐"}
+                  </span>
+                )}
                 <span className="side-label">{ws.name}</span>
                 <span className="side-count">{ws.roots.length}</span>
               </button>
@@ -199,9 +203,6 @@ export function Sidebar() {
         </Section>
 
         <Section title="フォルダ / ドライブ" icon="folder">
-          {drives.map((d) => (
-            <DriveRow key={d} drive={d} />
-          ))}
           {boot?.home ? (
             <button className="side-item" onClick={() => void useStudio.getState().openFolder(boot.home)}>
               <Icon name="folder" size={14} />
@@ -209,12 +210,9 @@ export function Sidebar() {
               <span className="side-path">{basename(boot.home)}</span>
             </button>
           ) : null}
-          {view.path ? (
-            <button className="side-item" onClick={() => void useStudio.getState().openFolder(view.path!)} title={view.path}>
-              <Icon name="layers" size={14} />
-              <span className="side-label">現在のフォルダ</span>
-            </button>
-          ) : null}
+          {drives.map((d) => (
+            <DriveRow key={d} drive={d} />
+          ))}
           <button
             className="side-item muted"
             onClick={async () => {
@@ -223,12 +221,12 @@ export function Sidebar() {
                 return;
               }
               const api = useStudio.getState().api!;
-              const picked = await api.pickFolder("フォルダを開く", false);
-              if (picked[0]) void useStudio.getState().openFolder(picked[0]);
+              const picked = await api.pickFolder("ピン留めするフォルダを選択", false);
+              if (picked[0]) void useStudio.getState().togglePin(picked[0]);
             }}
           >
-            <Icon name="plus" size={14} />
-            <span className="side-label">フォルダを追加して開く…</span>
+            <Icon name="star" size={14} />
+            <span className="side-label">ピン留めにフォルダを追加…</span>
           </button>
         </Section>
 

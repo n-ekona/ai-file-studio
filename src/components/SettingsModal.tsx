@@ -458,10 +458,11 @@ export function SettingsModal() {
                 <span>テーマ</span>
                 <select
                   value={settings.theme}
-                  onChange={(e) => void useStudio.getState().patchSettings({ theme: e.target.value as "dark" | "light" })}
+                  onChange={(e) => void useStudio.getState().patchSettings({ theme: e.target.value as "dark" | "light" | "glass" })}
                 >
                   <option value="dark">ダーク（標準）</option>
                   <option value="light">ライト</option>
+                  <option value="glass">リキッドグラス</option>
                 </select>
               </label>
               <label className="field">

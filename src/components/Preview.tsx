@@ -501,6 +501,51 @@ function ModelPreview({ entry }: { entry: FileEntry }) {
   );
 }
 
+// ------------------------------------------------------------------ subfolders
+/** Folders inside the selected folder, shown under its file information. */
+function SubfolderList({ entry }: { entry: FileEntry }) {
+  const api = useStudio((s) => s.api);
+  const epoch = useStudio((s) => s.thumbEpoch);
+  const [entries, setEntries] = useState<FileEntry[] | null>(null);
+
+  useEffect(() => {
+    if (!api || !entry.isDir) return;
+    let alive = true;
+    setEntries(null);
+    void api
+      .list(entry.path, { offset: 0, limit: 400, sort: "name", order: "asc" })
+      .then((res) => {
+        if (alive) setEntries(res.entries.filter((e) => e.isDir));
+      })
+      .catch(() => {
+        if (alive) setEntries([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api, entry.isDir, entry.path, epoch]);
+
+  if (!entry.isDir) return null;
+  if (!entries) return <p className="muted small">読み込み中…</p>;
+  if (!entries.length) return <p className="muted small">サブフォルダはありません。</p>;
+  return (
+    <div className="subfolder-list">
+      {entries.map((e) => (
+        <button
+          key={e.path}
+          className="subfolder-row"
+          title={e.path}
+          onClick={() => void useStudio.getState().openFolder(e.path)}
+        >
+          <Icon name="folder" size={12} />
+          <span className="subfolder-name">{e.name}</span>
+          <span className="subfolder-path">{e.path}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ panel
 export function PreviewPanel() {
   const listing = useStudio((s) => s.listing);
@@ -654,6 +699,13 @@ export function PreviewPanel() {
           />
           {entry.error ? <InfoRow label="状態" value={<span className="warn">{entry.error}</span>} /> : null}
         </div>
+
+        {entry.isDir ? (
+          <div className="preview-section">
+            <h4>サブフォルダ</h4>
+            <SubfolderList entry={entry} />
+          </div>
+        ) : null}
 
         <div className="preview-section">
           <h4>タグ</h4>

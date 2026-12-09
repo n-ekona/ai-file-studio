@@ -967,3 +967,75 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 .folder-usage .usage-track { width: 64px; flex: 0 0 auto; }
 .kind-pill { white-space: nowrap; }
 .status-left { overflow: hidden; }
+
+/* --- liquid glass theme ------------------------------------------------------ */
+[data-theme="glass"] {
+  --bg: #0a1020;
+  --bg-elev: rgba(20, 30, 48, 0.42);
+  --panel: rgba(18, 27, 44, 0.42);
+  --panel-2: rgba(255, 255, 255, 0.06);
+  --elev: rgba(255, 255, 255, 0.09);
+  --line: rgba(255, 255, 255, 0.13);
+  --line-soft: rgba(255, 255, 255, 0.07);
+  --text: #eef4ff;
+  --text-2: #c7d4e8;
+  --muted: #8fa1bd;
+  --accent: #7cc8ff;
+  --accent-2: #b28bff;
+  --accent-soft: rgba(124, 200, 255, 0.18);
+  --shadow: 0 22px 60px rgba(2, 8, 20, 0.55);
+}
+[data-theme="glass"] body {
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgba(124, 200, 255, 0.30), transparent 60%),
+    radial-gradient(1000px 620px at 92% 8%, rgba(178, 139, 255, 0.28), transparent 62%),
+    radial-gradient(900px 700px at 50% 112%, rgba(90, 240, 200, 0.18), transparent 60%),
+    linear-gradient(160deg, #0a1020, #101a2e 55%, #0b1222);
+  background-attachment: fixed;
+}
+[data-theme="glass"] .app,
+[data-theme="glass"] .workspace,
+[data-theme="glass"] .center { background: transparent; }
+[data-theme="glass"] .sidebar,
+[data-theme="glass"] .toolbar,
+[data-theme="glass"] .statusbar,
+[data-theme="glass"] .right-panel,
+[data-theme="glass"] .panel-bar,
+[data-theme="glass"] .titlebar,
+[data-theme="glass"] .tabbar,
+[data-theme="glass"] .preview {
+  background-color: var(--panel);
+  border-color: var(--line);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+}
+[data-theme="glass"] .card {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 8px 24px rgba(2, 8, 20, 0.28);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+[data-theme="glass"] .modal,
+[data-theme="glass"] .context-menu {
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+
+/* --- workspace image icon ---------------------------------------------------- */
+.ws-avatar { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; }
+.emoji-btn.ws-avatar { width: 28px; height: 28px; border: 1px solid var(--line); background: var(--panel-2); }
+
+/* --- subfolder list in the preview ------------------------------------------- */
+.subfolder-list { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.subfolder-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 5px 8px; color: var(--text-2); font-size: 11px; min-width: 0;
+}
+.subfolder-row:hover { border-color: var(--accent); color: var(--text); }
+.subfolder-name { flex: 0 0 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subfolder-path {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-family: var(--mono); font-size: 10px;
+}

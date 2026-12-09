@@ -328,6 +328,23 @@ export function WorkspaceModal() {
                   {e}
                 </button>
               ))}
+              {icon.startsWith("img:") ? (
+                <img className="emoji-btn ws-avatar" src={useStudio.getState().api?.fileUrl(icon.slice(4))} alt="" />
+              ) : null}
+              <button
+                className="emoji-btn"
+                title="画像をアイコンにする"
+                onClick={async () => {
+                  if (!isDesktop) {
+                    useStudio.getState().toast("画像の選択はデスクトップ版で利用できます", "info");
+                    return;
+                  }
+                  const picked = await useStudio.getState().api?.pickFiles();
+                  if (picked?.[0]) setIcon(`img:${picked[0]}`);
+                }}
+              >
+                🖼
+              </button>
             </div>
           </label>
         </div>
