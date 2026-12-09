@@ -291,7 +291,7 @@ while ($true) {
     $eng = ""
     if ($row.Name -match "engtype_(.+)$") { $eng = $matches[1] }
     $proc = ""
-    if ($row.Name -match "^pid_(\d+)_") {
+    if ($row.Name -match "^pid_(\\d+)_") {
       $procId = [int]$matches[1]
       if (-not $procNames.ContainsKey($procId)) {
         $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
@@ -321,8 +321,11 @@ while ($true) {
         if ($it.Proc -match "(?i)^(ryzenai|lemonade|xdna|npu)") { $hasNpu = $true }
       }
     }
-    if (-not $hasNpu -or -not $hasCompute -or $graphics) { continue }
-    $score = 0 - $procs.Count
+    # A compute-only adapter is the NPU; a matching process name only makes it the better pick.
+    if (-not $hasCompute -or $graphics) { continue }
+    $score = 0
+    if ($hasNpu) { $score += 100 }
+    $score -= $procs.Count
     if ($score -gt $bestScore) { $bestScore = $score; $detected = $key }
   }
   if ($detected) {
@@ -902,6 +905,9 @@ function createWindow() {
       sandbox: false,
       webSecurity: true,
       spellcheck: false,
+      // The PDF pane shows files in a <iframe>; Chromium only renders PDFs there when
+      // its built-in viewer (a plugin) is enabled. Without this the frame stays blank.
+      plugins: true,
     },
   });
   services.win = win;

@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.0",
+    date: "2026-12-09",
+    notes: [
+      "PDFのプレビューが白いままだった問題を修正（ChromiumのPDFビューアを有効化。ページ送り・拡大・全画面はビューア側の操作）",
+      "NPU使用率が「--」のまま表示されなかった問題を修正（監視スクリプトの正規表現が壊れていた。プロセス名が取れない環境でも、Computeエンジンだけを持つアダプタをNPUとして検出）",
+      "ドライブと現在のフォルダの容量を数字とバーで表示（0.2.20）",
+    ],
+  },
+  {
     version: "0.2.20",
     date: "2026-12-09",
     notes: [
