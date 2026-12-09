@@ -969,40 +969,40 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 .status-left { overflow: hidden; }
 
 /* --- liquid glass theme ------------------------------------------------------ */
-/* Deep purple + warm neon orange. The window itself is acrylic (see main.mjs), so the
-   desktop shows through the app. Every surface stays translucent on purpose. */
+/* Apple "Liquid Glass" style: near-neutral frosted panels, heavy blur and
+   saturation, hairline white borders and a top specular highlight. The window
+   itself uses Windows 11 acrylic (see applyWindowTheme in main.mjs), so the
+   desktop stays visible behind the whole app. */
 [data-theme="glass"] {
   --bg: transparent;
-  --bg-elev: rgba(32, 15, 56, 0.34);
-  --panel: rgba(34, 17, 60, 0.30);
+  --bg-elev: rgba(255, 255, 255, 0.06);
+  --panel: rgba(255, 255, 255, 0.10);
   --panel-2: rgba(255, 255, 255, 0.08);
-  --elev: rgba(255, 255, 255, 0.13);
-  --line: rgba(255, 255, 255, 0.17);
-  --line-soft: rgba(255, 255, 255, 0.09);
-  --text: #f8f2ff;
-  --text-2: #ddd0f2;
-  --muted: #ab9dc6;
-  --accent: #ffa15a;
-  --accent-2: #b57bff;
-  --accent-soft: rgba(255, 161, 90, 0.20);
-  --shadow: 0 24px 70px rgba(16, 2, 36, 0.55);
+  --elev: rgba(255, 255, 255, 0.18);
+  --line: rgba(255, 255, 255, 0.20);
+  --line-soft: rgba(255, 255, 255, 0.12);
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.84);
+  --muted: rgba(255, 255, 255, 0.62);
+  --accent: #0a84ff;
+  --accent-2: #64d2ff;
+  --accent-soft: rgba(10, 132, 255, 0.26);
+  --shadow: 0 18px 46px rgba(0, 0, 0, 0.30);
+  --radius: 14px;
+  --radius-sm: 10px;
   color-scheme: dark;
 }
 [data-theme="glass"],
 [data-theme="glass"] body { background: transparent; }
 
-/* Neon wash over the blurred desktop. Kept off the input layer. */
+/* Only a thin scrim: readable text, desktop still visible. */
 [data-theme="glass"] body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(900px 620px at 6% -10%, rgba(181, 123, 255, 0.36), transparent 62%),
-    radial-gradient(780px 540px at 98% 2%, rgba(255, 161, 90, 0.32), transparent 60%),
-    radial-gradient(920px 720px at 58% 112%, rgba(128, 62, 244, 0.30), transparent 64%),
-    linear-gradient(155deg, rgba(26, 9, 46, 0.42), rgba(40, 13, 50, 0.22) 55%, rgba(16, 6, 32, 0.42));
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.18));
 }
 [data-theme="glass"] #root { position: relative; z-index: 1; height: 100%; }
 
@@ -1018,42 +1018,49 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 [data-theme="glass"] .titlebar,
 [data-theme="glass"] .tabbar,
 [data-theme="glass"] .preview {
-  background-color: var(--panel);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.01) 42%, rgba(0, 0, 0, 0.10));
-  border-color: var(--line);
-  backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background-color: rgba(255, 255, 255, 0.09);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02));
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(36px) saturate(170%) brightness(0.90);
+  -webkit-backdrop-filter: blur(36px) saturate(170%) brightness(0.90);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
 }
 
+/* Cards and file tiles: thin glass sheets with a soft lens edge. */
 [data-theme="glass"] .card {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid var(--line);
-  box-shadow: 0 12px 30px rgba(16, 2, 36, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.30);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background-color: rgba(255, 255, 255, 0.09);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 20px;
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(30px) saturate(170%) brightness(0.92);
+  -webkit-backdrop-filter: blur(30px) saturate(170%) brightness(0.92);
 }
-
-/* The file tile used a hard-coded dark gradient; let the desktop show through it too. */
 [data-theme="glass"] .card-thumb {
-  background-image: linear-gradient(150deg, rgba(255, 255, 255, 0.16), rgba(116, 60, 176, 0.18) 58%, rgba(255, 150, 90, 0.12));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-}
-[data-theme="glass"] .media-box,
-[data-theme="glass"] .wave-wrap {
-  background-image: linear-gradient(160deg, rgba(42, 21, 68, 0.62), rgba(20, 10, 34, 0.62));
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(22px) saturate(170%) brightness(0.94);
+  -webkit-backdrop-filter: blur(22px) saturate(170%) brightness(0.94);
 }
 
+/* Sheets: dialogs and menus float above the glass. */
 [data-theme="glass"] .modal,
 [data-theme="glass"] .context-menu {
-  background-image: linear-gradient(180deg, rgba(58, 28, 92, 0.62), rgba(28, 12, 48, 0.62));
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  background-color: rgba(30, 30, 36, 0.34);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 22px;
+  box-shadow:
+    0 30px 70px rgba(0, 0, 0, 0.40),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(46px) saturate(180%) brightness(0.82);
+  -webkit-backdrop-filter: blur(46px) saturate(180%) brightness(0.82);
 }
 
-/* Glossy frosted buttons: top highlight, soft edge, colour only in the border glow. */
+/* Controls: pill shapes, pale glass fill, bright top edge. */
 [data-theme="glass"] .btn,
 [data-theme="glass"] .icon-btn,
 [data-theme="glass"] .segmented,
@@ -1062,57 +1069,59 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 [data-theme="glass"] input:not([type="checkbox"]),
 [data-theme="glass"] select,
 [data-theme="glass"] textarea {
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background-color: rgba(255, 255, 255, 0.07);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.05) 46%, rgba(0, 0, 0, 0.12));
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  background-color: rgba(255, 255, 255, 0.10);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.04) 48%, rgba(0, 0, 0, 0.06));
   box-shadow:
-    0 8px 20px rgba(16, 2, 36, 0.30),
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(18px) saturate(170%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  transition: box-shadow 140ms ease, border-color 140ms ease, transform 140ms ease, background-color 140ms ease;
+    0 6px 18px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(26px) saturate(170%) brightness(0.94);
+  -webkit-backdrop-filter: blur(26px) saturate(170%) brightness(0.94);
+  transition: box-shadow 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
 }
+[data-theme="glass"] .btn,
+[data-theme="glass"] .segmented { border-radius: 999px; }
+[data-theme="glass"] .icon-btn { border-radius: 10px; }
 [data-theme="glass"] .btn:hover,
 [data-theme="glass"] .icon-btn:hover,
 [data-theme="glass"] .subfolder-row:hover {
-  border-color: rgba(255, 173, 110, 0.55);
-  background-color: rgba(255, 255, 255, 0.13);
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
   box-shadow:
-    0 10px 26px rgba(255, 120, 60, 0.20),
-    inset 0 1px 0 rgba(255, 255, 255, 0.70);
+    0 8px 22px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.62);
 }
 [data-theme="glass"] .btn:active,
-[data-theme="glass"] .icon-btn:active { transform: translateY(1px); }
+[data-theme="glass"] .icon-btn:active { transform: translateY(1px) scale(0.99); }
 
 [data-theme="glass"] .btn.primary,
 [data-theme="glass"] .side-pin-add,
 [data-theme="glass"] .btn.active {
-  color: #fff6ef;
+  color: #ffffff;
   font-weight: 600;
-  border-color: rgba(255, 193, 141, 0.60);
-  background-color: transparent;
-  background-image: linear-gradient(150deg, rgba(255, 186, 118, 0.95), rgba(238, 112, 84, 0.92) 46%, rgba(151, 74, 226, 0.92));
+  border-color: rgba(255, 255, 255, 0.30);
+  background-color: rgba(10, 132, 255, 0.62);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.04) 52%, rgba(0, 0, 0, 0.10));
   box-shadow:
-    0 12px 30px rgba(232, 88, 62, 0.34),
-    0 0 0 1px rgba(255, 255, 255, 0.16) inset,
-    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    0 10px 26px rgba(10, 132, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.62);
 }
 [data-theme="glass"] .btn.primary:hover,
 [data-theme="glass"] .side-pin-add:hover,
 [data-theme="glass"] .btn.active:hover {
-  background-image: linear-gradient(150deg, rgba(255, 201, 140, 0.98), rgba(248, 128, 96, 0.95) 46%, rgba(166, 88, 240, 0.95));
+  background-color: rgba(10, 132, 255, 0.74);
   box-shadow:
-    0 14px 36px rgba(255, 120, 60, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 12px 30px rgba(10, 132, 255, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
-[data-theme="glass"] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.22);
-  border-radius: 8px;
+[data-theme="glass"] .media-box,
+[data-theme="glass"] .wave-wrap {
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.10), rgba(0, 0, 0, 0.16));
 }
-[data-theme="glass"] ::-webkit-scrollbar-thumb:hover { background: rgba(255, 173, 110, 0.55); }
+[data-theme="glass"] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.26); border-radius: 8px; }
+[data-theme="glass"] ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.42); }
 
 /* --- workspace image icon ---------------------------------------------------- */
 .ws-avatar { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; }
