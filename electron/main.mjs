@@ -1,0 +1,1011 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, screen, shell } from "electron";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Readable } from "node:stream";
+import { spawn } from "node:child_process";
+import os from "node:os";
+
+import { StudioDb } from "./services/db.mjs";
+import * as fsSvc from "./services/fs-service.mjs";
+import { mimeOf } from "./services/kinds.mjs";
+import { ThumbnailService } from "./services/thumbnails.mjs";
+import { scanRoot } from "./services/indexer.mjs";
+import { makeCredentialStore, readSettings, writeSettings, newId, DEFAULT_SETTINGS } from "./services/settings.mjs";
+import {
+  executePlanned, findDuplicates, normalizePath, planOperations, redoOperation, undoOperation,
+} from "./services/operations.mjs";
+import { OpenAICompatibleProvider, PROVIDER_PRESETS, capabilitiesFor, normalizeEndpoint } from "./services/ai/providers.mjs";
+import { createToolRunner } from "./services/ai/tools.mjs";
+import { analyzeFiles, naturalLanguageSearch, proposeOrganization, runChat } from "./services/ai/agent.mjs";
+import { imageFacts } from "./services/ai/local-vision.mjs";
+import { createLanApiServer } from "./services/lan-api.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const isDev = !app.isPackaged;
+
+app.setName("AI File Studio");
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "appfile",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true },
+  },
+]);
+
+const services = {
+  db: null,
+  thumbs: null,
+  credentials: null,
+  win: null,
+};
+
+// LAN API for the iOS app (null while disabled).
+let lan = null;
+let lanError = "";
+
+let root = process.env.APPDATA ? app.getPath("userData") : process.cwd();
+
+function userPath(...parts) {
+  return path.join(root, ...parts);
+}
+
+/** Append a line to <userData>/logs/<name>; logging must never break an operation. */
+async function appendLog(name, line) {
+  try {
+    await fsp.mkdir(userPath("logs"), { recursive: true });
+    await fsp.appendFile(userPath("logs", name), `${line}\n`, "utf8");
+  } catch {
+    /* ignore log write failures */
+  }
+}
+
+// ---------------------------------------------------------------- media protocol
+// Streams local files with HTTP Range support so video/audio seeking works.
+function registerMediaProtocol() {
+  protocol.handle("appfile", async (request) => {
+    try {
+      const url = new URL(request.url);
+      const filePath = url.searchParams.get("p");
+      if (!filePath) return new Response("missing path", { status: 400 });
+      const stat = await fsp.stat(filePath);
+      if (!stat.isFile()) return new Response("not a file", { status: 404 });
+      const type = mimeOf(filePath);
+      const total = stat.size;
+      const range = request.headers.get("range");
+      if (range) {
+        const m = /bytes=(\d*)-(\d*)/.exec(range);
+        let start = m?.[1] ? parseInt(m[1], 10) : 0;
+        let end = m?.[2] ? parseInt(m[2], 10) : total - 1;
+        if (!m?.[1] && m?.[2]) {
+          start = Math.max(0, total - parseInt(m[2], 10));
+          end = total - 1;
+        }
+        end = Math.min(end, total - 1);
+        if (start > end) return new Response("bad range", { status: 416 });
+        const stream = fs.createReadStream(filePath, { start, end });
+        return new Response(Readable.toWeb(stream), {
+          status: 206,
+          headers: {
+            "Content-Type": type,
+            "Accept-Ranges": "bytes",
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Content-Length": String(end - start + 1),
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+      return new Response(Readable.toWeb(fs.createReadStream(filePath)), {
+        status: 200,
+        headers: {
+          "Content-Type": type,
+          "Content-Length": String(total),
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "no-store",
+        },
+      });
+    } catch {
+      return new Response("not found", { status: 404 });
+    }
+  });
+}
+
+// ---------------------------------------------------------------- helpers
+function send(channel, payload) {
+  if (services.win && !services.win.isDestroyed()) services.win.webContents.send(channel, payload);
+}
+
+function collectAllowedRoots(extra = []) {
+  const settings = readSettings(services.db);
+  const workspaceRoots = services.db.getWorkspaces().flatMap((w) => w.roots || []);
+  const all = [...(settings.allowedRoots || []), ...workspaceRoots, ...extra].filter(Boolean);
+  return [...new Set(all.map((r) => path.resolve(r)))];
+}
+
+function providerConfigs() {
+  const stored = services.db.getProviders();
+  return stored.map((c) => ({
+    ...c,
+    endpoint: c.endpoint || "",
+    hasKey: services.credentials.has(c.id),
+    local: Boolean(c.local),
+    capabilities: capabilitiesFor(c.model, c.capabilities),
+  }));
+}
+
+async function resolveProvider(providerId) {
+  const stored = services.db.getProviders();
+  const config =
+    stored.find((c) => c.id === providerId) ||
+    stored.find((c) => c.enabled !== false) ||
+    stored[0];
+  if (!config) {
+    throw new Error("AIプロバイダーが未設定です。右上の設定 → AI から追加してください。");
+  }
+  if (!config.endpoint) throw new Error(`「${config.name || config.id}」のAPIエンドポイントが未設定です。`);
+  if (!config.model) throw new Error(`「${config.name || config.id}」のモデル名が未設定です。`);
+  const key = services.credentials.get(config.id);
+  if (config.requiresKey && !key) throw new Error("APIキーが設定されていません（設定 → AI）。");
+  return new OpenAICompatibleProvider(config, key);
+}
+
+// ---------------------------------------------------------------- LAN API (iOS)
+function lanUrls(port) {
+  const urls = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list || []) {
+      if (item && !item.internal && String(item.family) === "IPv4") {
+        urls.push(`http://${item.address}:${port}`);
+      }
+    }
+  }
+  return [...new Set(urls)];
+}
+
+function lanStatus() {
+  const settings = readSettings(services.db);
+  const port = lan?.port || Number(settings.lanPort) || 47831;
+  return {
+    enabled: Boolean(settings.lanEnabled),
+    running: Boolean(lan),
+    port,
+    token: settings.lanToken || "",
+    urls: lanUrls(port),
+    error: lanError,
+  };
+}
+
+async function syncLanApi() {
+  await lan?.stop();
+  lan = null;
+  lanError = "";
+  const settings = readSettings(services.db);
+  if (!settings.lanEnabled || !settings.lanToken) return;
+  try {
+    lan = createLanApiServer({
+      token: settings.lanToken,
+      version: app.getVersion(),
+      port: Number(settings.lanPort) || 47831,
+      allowedRoots: () => collectAllowedRoots(),
+      workspaces: () =>
+        services.db.getWorkspaces().map((w) => ({ id: w.id, name: w.name, icon: w.icon, roots: w.roots || [] })),
+      listFolder: (target, options) => fsSvc.listFolder(target, options),
+      thumbs: services.thumbs,
+      search: async (query) => {
+        const provider = await resolveProvider();
+        const parsed = await naturalLanguageSearch({ provider, query });
+        const results = services.db.search({ ...parsed.query, roots: collectAllowedRoots(), limit: 500 });
+        return { interpretation: parsed.interpretation, count: results.length, results };
+      },
+      propose: async (target, instruction) => {
+        const provider = await resolveProvider();
+        const entries = (
+          await fsSvc.listFolder(target, { offset: 0, limit: 4000, sort: "name", order: "asc" })
+        ).entries;
+        return proposeOrganization({ provider, root: target, entries, instruction });
+      },
+      execute: async ({ root: target, operations }) => {
+        const allowedRoots = collectAllowedRoots([target].filter(Boolean));
+        const planned = await planOperations(operations, { allowedRoots });
+        const outcome = await executePlanned(planned, {
+          shell,
+          db: services.db,
+          title: "iOS AI整理",
+        });
+        fsSvc.clearCaches();
+        void appendLog(
+          "operations.log",
+          JSON.stringify({
+            title: "iOS AI整理",
+            root: target || null,
+            planned: planned.length,
+            ok: outcome.okCount,
+            failed: outcome.failCount,
+            at: new Date().toISOString(),
+          }),
+        );
+        return {
+          okCount: outcome.okCount,
+          failCount: outcome.failCount,
+          results: outcome.results,
+          entryId: outcome.entry.id,
+        };
+      },
+      onLog: (line) => void appendLog("lan-api.log", line),
+    });
+    await lan.start();
+  } catch (err) {
+    lan = null;
+    lanError = err.message;
+    void appendLog("lan-api.log", `start failed: ${err.message}`);
+  }
+}
+
+function toolRunner(extraRoots = [], { allowWrite = false } = {}) {
+  return createToolRunner({
+    db: services.db,
+    listFolder: fsSvc.listFolder,
+    statPaths: fsSvc.statPaths,
+    allowedRoots: collectAllowedRoots(extraRoots),
+    allowWrite,
+  });
+}
+
+/** Wrap every handler so a thrown error reaches the renderer as a friendly message. */
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (_event, ...args) => {
+    try {
+      return { ok: true, data: await fn(...args) };
+    } catch (err) {
+      return { ok: false, error: { code: err.code || "ERR", message: err?.message || String(err) } };
+    }
+  });
+}
+
+// ---------------------------------------------------------------- hardware stats
+// Windows exposes an NPU through the MCDM "GPU Engine" performance counters, as a
+// Compute engine under the NPU's own LUID. A PowerShell helper samples that counter
+// once a second and prints the percentage; RAM comes straight from the OS.
+let npuMonitor = { proc: null, latest: null, starting: false };
+
+const NPU_MONITOR_SCRIPT = `
+param([string]$LuidFile = "")
+$ErrorActionPreference = "SilentlyContinue"
+$savedLuid = $null
+if ($LuidFile -and (Test-Path $LuidFile)) {
+  $saved = (Get-Content $LuidFile -Raw).Trim()
+  if ($saved) { $savedLuid = $saved }
+}
+$procNames = @{}
+$npuLuid = $null
+$ticks = 0
+while ($true) {
+  $ticks++
+  if (($ticks % 120) -eq 0) { $procNames = @{} }
+  $rows = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine
+  $byLuid = @{}
+  foreach ($row in $rows) {
+    if ($row.Name -notmatch "luid_0x([0-9A-Fa-f]{8})_0x([0-9A-Fa-f]{8})") { continue }
+    $luid = "0x" + $matches[1] + $matches[2]
+    $eng = ""
+    if ($row.Name -match "engtype_(.+)$") { $eng = $matches[1] }
+    $proc = ""
+    if ($row.Name -match "^pid_(\d+)_") {
+      $procId = [int]$matches[1]
+      if (-not $procNames.ContainsKey($procId)) {
+        $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+        $procNames[$procId] = if ($p) { $p.ProcessName } else { "" }
+      }
+      $proc = $procNames[$procId]
+    }
+    if (-not $byLuid.ContainsKey($luid)) { $byLuid[$luid] = New-Object System.Collections.ArrayList }
+    [void]$byLuid[$luid].Add(@{ Eng = $eng; Util = [double]$row.UtilizationPercentage; Proc = $proc })
+  }
+  # The NPU runtime (ryzenai-server / lemonade) also registers on the iGPU LUID, so a
+  # plain "which LUID mentions this process" pick can land on the graphics adapter and
+  # report GPU load. The NPU LUID is the one that carries compute engines only.
+  $detected = $null
+  $bestScore = -100000
+  foreach ($key in $byLuid.Keys) {
+    $items = $byLuid[$key]
+    $hasNpu = $false
+    $hasCompute = $false
+    $graphics = $false
+    $procs = @{}
+    foreach ($it in $items) {
+      if ($it.Eng -match "^(3D|Copy|Video|Security|Timer|VR|LegacyOverlay|OFA)") { $graphics = $true }
+      if ($it.Eng -eq "Compute") { $hasCompute = $true }
+      if ($it.Proc) {
+        $procs[$it.Proc] = $true
+        if ($it.Proc -match "(?i)^(ryzenai|lemonade|xdna|npu)") { $hasNpu = $true }
+      }
+    }
+    if (-not $hasNpu -or -not $hasCompute -or $graphics) { continue }
+    $score = 0 - $procs.Count
+    if ($score -gt $bestScore) { $bestScore = $score; $detected = $key }
+  }
+  if ($detected) {
+    $npuLuid = $detected
+    if ($LuidFile -and $detected -ne $savedLuid) {
+      Set-Content -Path $LuidFile -Value $detected -Encoding ASCII
+      $savedLuid = $detected
+    }
+  } elseif ($savedLuid -and $byLuid.ContainsKey($savedLuid)) {
+    $npuLuid = $savedLuid
+  } else {
+    $npuLuid = $null
+  }
+  $value = "na"
+  if ($npuLuid -and $byLuid.ContainsKey($npuLuid)) {
+    $sum = 0.0
+    foreach ($it in $byLuid[$npuLuid]) { $sum += $it.Util }
+    if ($sum -gt 100) { $sum = 100 }
+    $value = [math]::Round($sum, 1)
+  }
+  [Console]::Out.WriteLine($value)
+  [Console]::Out.Flush()
+  Start-Sleep -Milliseconds 900
+}
+`;
+
+function startNpuMonitor() {
+  if (npuMonitor.proc || npuMonitor.starting || process.platform !== "win32") return;
+  npuMonitor.starting = true;
+  // Runtime helpers live under logs/ so they are not mixed into the data folder.
+  const scriptPath = userPath("logs", "npu-monitor.ps1");
+  try {
+    fs.mkdirSync(userPath("logs"), { recursive: true });
+    fs.writeFileSync(scriptPath, NPU_MONITOR_SCRIPT, "utf8");
+  } catch {
+    npuMonitor.starting = false;
+    return;
+  }
+  const proc = spawn(
+    "powershell.exe",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-LuidFile", userPath("logs", "npu-luid.txt")],
+    { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+  );
+  let buffer = "";
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let idx;
+    while ((idx = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, idx).trim();
+      buffer = buffer.slice(idx + 1);
+      if (!line) continue;
+      const num = Number(line);
+      npuMonitor.latest = Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : null;
+    }
+  });
+  proc.on("exit", () => {
+    npuMonitor.proc = null;
+    npuMonitor.starting = false;
+    npuMonitor.latest = null;
+  });
+  npuMonitor.proc = proc;
+}
+
+// ---------------------------------------------------------------- IPC
+function registerIpc() {
+  // --- bootstrap -------------------------------------------------------------
+  handle("app:bootstrap", async () => {
+    const settings = readSettings(services.db);
+    return {
+      platform: process.platform,
+      version: app.getVersion(),
+      home: fsSvc.homeDir(),
+      drives: await fsSvc.getDrives(),
+      dataDir: root,
+      workspaces: services.db.getWorkspaces(),
+      smartViews: services.db.getSmartViews(),
+      providers: providerConfigs(),
+      presets: PROVIDER_PRESETS,
+      settings,
+      tags: services.db.allTags(),
+      operations: services.db.listOperations(60),
+      scanStates: services.db.scanStates(),
+      thumbStats: await services.thumbs.stats(),
+      credentialStorage: services.credentials.isAvailable() ? "dpapi" : "unavailable",
+    };
+  });
+
+  handle("app:settings", async (patch) => writeSettings(services.db, patch));
+
+  // --- filesystem ------------------------------------------------------------
+  handle("fs:list", async (args) => fsSvc.listFolder(args.path, args.options || {}));
+  handle("fs:listRoots", async (args) => fsSvc.listRoots(args.roots || [], args.options || {}));
+  handle("fs:stat", async (args) => fsSvc.statPaths(args.paths || []));
+  handle("fs:drives", async () => fsSvc.getDrives());
+  handle("fs:diskUsage", async (args) => fsSvc.diskUsage(args?.path || ""));
+  handle("fs:folderSize", async (args) => fsSvc.folderSize(args?.path || "", args?.options || {}));
+  handle("fs:pickFolder", async (args) => {
+    const res = await dialog.showOpenDialog(services.win, {
+      title: args?.title || "フォルダを選択",
+      properties: ["openDirectory", ...(args?.multiple === false ? [] : ["multiSelections"]), "dontAddToRecent"],
+    });
+    return res.canceled ? [] : res.filePaths;
+  });
+  handle("fs:pickFiles", async () => {
+    const res = await dialog.showOpenDialog(services.win, {
+      title: "ファイルを選択",
+      properties: ["openFile", "multiSelections"],
+    });
+    return res.canceled ? [] : res.filePaths;
+  });
+  handle("fs:mkdir", async (args) => fsSvc.createFolder(args.parent, args.name));
+  handle("fs:rename", async (args) => {
+    const dest = await fsSvc.renamePath(args.path, args.newName);
+    if (dest !== args.path) {
+      services.db.addOperation({
+        id: newId("op"),
+        at: Date.now(),
+        kind: "user",
+        title: "名前変更",
+        detail: JSON.stringify({ renamed: 1, results: [{ ok: true, type: "rename", from: args.path, to: dest }] }),
+        undo: { steps: [{ type: "rename", from: dest, to: args.path }], createdFolders: [] },
+      });
+    }
+    return dest;
+  });
+  handle("fs:transfer", async (args) => {
+    const results = await fsSvc.transferPaths(args.paths, args.destDir, args.mode);
+    const done = results.filter((r) => r.ok && r.dest && r.dest !== r.src);
+    // Manual moves/copies are undoable too — not just AI-approved operations.
+    const steps = done.map((r) =>
+      args.mode === "move"
+        ? { type: "move", from: r.dest, to: r.src }
+        : { type: "remove_copy", target: r.dest },
+    );
+    services.db.addOperation({
+      id: newId("op"),
+      at: Date.now(),
+      kind: "user",
+      title: args.mode === "move" ? "移動" : "コピー",
+      detail: JSON.stringify({
+        moved: args.mode === "move" ? done.length : 0,
+        copied: args.mode === "copy" ? done.length : 0,
+        count: done.length,
+        failed: results.length - done.length,
+        dest: args.destDir,
+        results,
+      }),
+      undo: steps.length ? { steps, createdFolders: [] } : null,
+    });
+    return results;
+  });
+  handle("fs:trash", async (args) => {
+    const results = await fsSvc.trashPaths(args.paths, shell);
+    services.db.addOperation({
+      id: newId("op"),
+      at: Date.now(),
+      kind: "user",
+      title: "ゴミ箱へ移動",
+      detail: JSON.stringify({ count: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length }),
+      undo: null,
+    });
+    return results;
+  });
+  // Explicit fallback for locations without a Recycle Bin (network drives/NAS).
+  handle("fs:delete", async (args) => {
+    const results = await fsSvc.deletePaths(args.paths || []);
+    services.db.addOperation({
+      id: newId("op"),
+      at: Date.now(),
+      kind: "user",
+      title: "完全削除",
+      detail: JSON.stringify({ count: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length }),
+      undo: null,
+    });
+    return results;
+  });
+  handle("fs:open", async (args) => {
+    const err = await shell.openPath(args.path);
+    if (err) throw new Error(err);
+    return true;
+  });
+  handle("fs:reveal", async (args) => {
+    shell.showItemInFolder(args.path);
+    return true;
+  });
+  handle("fs:readText", async (args) => fsSvc.readTextFile(args.path));
+  // A manual reload must bypass the short-lived name/stat caches, otherwise an edited
+  // file keeps its old timestamp (and its old thumbnail) for up to a minute.
+  handle("fs:clearCache", async () => {
+    fsSvc.clearCaches();
+    return true;
+  });
+  handle("clipboard:write", async (args) => {
+    clipboard.writeText(String(args?.text ?? ""));
+    return true;
+  });
+  handle("fs:hash", async (args) => fsSvc.hashFile(args.path));
+
+  // --- thumbnails ------------------------------------------------------------
+  handle("thumb:get", async (args) => services.thumbs.get(args.path, args.options || {}));
+  // A folder tile shows a few thumbnails of its contents without opening it.
+  handle("fs:folderPreview", async (args) => {
+    const dir = args?.path;
+    if (!dir) return [];
+    const limit = Math.min(6, Math.max(1, Number(args?.options?.limit) || 4));
+    const force = !!args?.options?.force;
+    let entries = [];
+    try {
+      const res = await fsSvc.listFolder(dir, { offset: 0, limit: 80, sort: "name", order: "asc" });
+      entries = res.entries;
+    } catch {
+      return [];
+    }
+    const picks = entries
+      .filter((e) => !e.isDir && (e.kind === "image" || e.kind === "video"))
+      .slice(0, limit);
+    const out = [];
+    for (const e of picks) {
+      try {
+        out.push(await services.thumbs.get(e.path, { mtime: e.mtime, size: e.size, px: 200, force }));
+      } catch {
+        /* unreadable or unsupported media: just skip it */
+      }
+    }
+    return out;
+  });
+  handle("thumb:clear", async () => {
+    await services.thumbs.clear();
+    return services.thumbs.stats();
+  });
+  handle("thumb:stats", async () => services.thumbs.stats());
+  handle("thumb:openDir", async () => {
+    await services.thumbs.ensureDir();
+    shell.openPath(services.thumbs.cacheDir);
+    return true;
+  });
+  // Moving the cache keeps the existing thumbnails: every file is moved first, then
+  // the new location is persisted, so a failure leaves the old cache usable.
+  handle("thumb:setDir", async (args) => {
+    const dir = String(args?.dir || "").trim();
+    if (!dir || !path.isAbsolute(dir)) throw new Error("保存先のパスが不正です");
+    const moved = await services.thumbs.relocate(dir);
+    writeSettings(services.db, { thumbCacheDir: normalizePath(dir) });
+    return { ...(await services.thumbs.stats()), moved };
+  });
+
+  // --- index / search --------------------------------------------------------
+  handle("index:scan", async (args) => {
+    const roots = args.roots?.length ? args.roots : collectAllowedRoots();
+    if (!roots.length) throw new Error("インデックス対象のフォルダがありません");
+    const settings = readSettings(services.db);
+    const results = [];
+    for (const r of roots) {
+      const res = await scanRoot(services.db, r, {
+        maxFiles: settings.scanLimit,
+        onProgress: (p) => send("index:progress", p),
+      });
+      results.push(res);
+    }
+    send("index:progress", { done: true, summary: results });
+    return { results, counts: services.db.countsByKind() };
+  });
+  handle("index:stats", async () => ({
+    counts: services.db.countsByKind(),
+    scanStates: services.db.scanStates(),
+    tags: services.db.allTags(),
+  }));
+  handle("search:query", async (args) => services.db.search(args.query || {}));
+  handle("duplicates:find", async (args) => {
+    const roots = args.roots?.length ? args.roots : collectAllowedRoots();
+    return findDuplicates(services.db, roots, { minSize: args.minSize || 1024, onProgress: (p) => send("duplicates:progress", p) });
+  });
+
+  // --- workspaces / smart views / tags --------------------------------------
+  handle("ws:save", async (ws) => {
+    const workspace = { ...ws, createdAt: ws.createdAt || Date.now() };
+    services.db.saveWorkspace(workspace);
+    return services.db.getWorkspaces();
+  });
+  handle("ws:delete", async (args) => {
+    services.db.deleteWorkspace(args.id);
+    return services.db.getWorkspaces();
+  });
+  handle("ws:reorder", async (args) => {
+    services.db.reorderWorkspaces((args.ids || []).filter(Boolean));
+    return services.db.getWorkspaces();
+  });
+  handle("sv:save", async (view) => {
+    services.db.saveSmartView(view);
+    return services.db.getSmartViews();
+  });
+  handle("sv:delete", async (args) => {
+    services.db.deleteSmartView(args.id);
+    return services.db.getSmartViews();
+  });
+  handle("tags:set", async (args) => {
+    for (const p of args.paths) services.db.setTag(p, args.tag, args.source || "user", args.confidence ?? null);
+    return services.db.tagsFor(args.paths);
+  });
+  handle("tags:remove", async (args) => {
+    for (const p of args.paths) services.db.removeTag(p, args.tag, args.source || "user");
+    return services.db.tagsFor(args.paths);
+  });
+  handle("tags:for", async (args) => services.db.tagsFor(args.paths || []));
+  handle("tags:list", async () => services.db.allTags());
+  handle("insight:get", async (args) => services.db.insightFor(args.path));
+
+  // --- operations ------------------------------------------------------------
+  handle("ops:list", async () => services.db.listOperations(200));
+  // Undo only needs the exact directories recorded in the operation itself: an AI action
+  // can run in a folder that is not part of any registered workspace.
+  const rootsForUndo = (op) => {
+    const roots = collectAllowedRoots();
+    for (const step of op?.undo?.steps || []) {
+      for (const p of [step.from, step.to, step.target]) if (p) roots.push(path.dirname(p));
+    }
+    return [...new Set(roots)];
+  };
+  handle("ops:undo", async (args) => {
+    const op = services.db.listOperations(500).find((o) => o.id === args.id);
+    const res = await undoOperation(services.db, op, { allowedRoots: rootsForUndo(op) });
+    fsSvc.clearCaches();
+    return res;
+  });
+  handle("ops:redo", async (args) => {
+    const op = services.db.listOperations(500).find((o) => o.id === args.id);
+    const res = await redoOperation(services.db, op, { allowedRoots: rootsForUndo(op) });
+    fsSvc.clearCaches();
+    return res;
+  });
+
+  // --- AI providers ----------------------------------------------------------
+  handle("ai:providers", async () => providerConfigs());
+  handle("ai:presets", async () => PROVIDER_PRESETS);
+  handle("ai:provider:save", async (args) => {
+    const cfg = { ...args.config };
+    if (!cfg.id) cfg.id = newId("prov");
+    cfg.endpoint = normalizeEndpoint(cfg.endpoint);
+    cfg.capabilities = capabilitiesFor(cfg.model, cfg.capabilities);
+    services.db.saveProvider(cfg);
+    if (typeof args.apiKey === "string" && args.apiKey.length) {
+      services.credentials.set(cfg.id, args.apiKey);
+    }
+    return providerConfigs();
+  });
+  handle("ai:provider:delete", async (args) => {
+    services.db.deleteProvider(args.id);
+    return providerConfigs();
+  });
+  handle("ai:provider:test", async (args) => {
+    const provider = await resolveProvider(args.id);
+    const result = await provider.test();
+    return { ...result, provider: provider.label };
+  });
+  handle("ai:provider:models", async (args) => {
+    const provider = await resolveProvider(args.id);
+    return provider.listModels();
+  });
+
+  // --- AI actions ------------------------------------------------------------
+  handle("ai:chat", async (args) => {
+    const provider = await resolveProvider(args.providerId);
+    const tools = toolRunner(args.context?.roots || (args.context?.path ? [args.context.path] : []), {
+      allowWrite: true,
+    });
+    // Write tools only queue validated operations; nothing is changed until the user
+    // approves them (the renderer sends them back to ai:organize:execute).
+    const result = await runChat({ provider, messages: args.messages || [], tools, context: args.context });
+    return { ...result, actions: result.actions || [] };
+  });
+
+  handle("ai:propose", async (args) => {
+    const provider = await resolveProvider(args.providerId);
+    const dir = normalizePath(args.root);
+    let entries;
+    if (args.paths?.length) entries = await fsSvc.statPaths(args.paths);
+    else entries = (await fsSvc.listFolder(dir, { offset: 0, limit: 4000, sort: "name", order: "asc" })).entries;
+    const proposal = await proposeOrganization({
+      provider,
+      root: dir,
+      entries,
+      instruction: args.instruction,
+    });
+    return {
+      ...proposal,
+      id: newId("proposal"),
+      allowedRoots: collectAllowedRoots([dir]),
+    };
+  });
+
+  handle("ai:analyze", async (args) => {
+    const provider = await resolveProvider(args.providerId);
+    const files = await Promise.all(
+      (args.files || []).map(async (f) => {
+        if (f.imageFacts || !/^image\//.test(mimeOf(f.path))) return f;
+        const facts = await imageFacts(f.path);
+        return facts ? { ...f, imageFacts: facts } : f;
+      }),
+    );
+    const results = await analyzeFiles({
+      provider,
+      files,
+      onProgress: (p) => send("ai:progress", p),
+    });
+    for (const r of results) {
+      if (!r.ok) continue;
+      services.db.setInsight(r.path, {
+        summary: r.summary,
+        tags: r.tags,
+        model: r.model,
+        confidence: r.confidence,
+      });
+      for (const tag of r.tags) services.db.setTag(r.path, tag, "ai", r.confidence);
+      if (r.tags.length) services.db.setTag(r.path, "AI解析済み", "ai", 1);
+    }
+    return { results, tags: services.db.allTags() };
+  });
+
+  handle("ai:nlsearch", async (args) => {
+    const provider = await resolveProvider(args.providerId);
+    const parsed = await naturalLanguageSearch({ provider, query: args.query });
+    const roots = args.roots?.length ? args.roots : collectAllowedRoots();
+    const results = services.db.search({ ...parsed.query, roots, limit: 2000 });
+    return { ...parsed, results, count: results.length };
+  });
+
+  handle("ai:organize:execute", async (args) => {
+    const allowedRoots = collectAllowedRoots([args.root].filter(Boolean));
+    const planned = await planOperations(args.operations || [], { allowedRoots });
+    const outcome = await executePlanned(planned, {
+      shell,
+      db: services.db,
+      title: args.title || "AI整理",
+    });
+    fsSvc.clearCaches();
+    // The operation history lives in the database; this human-readable log goes to
+    // <userData>/logs so nothing is written into the user's folders.
+    void appendLog(
+      "operations.log",
+      JSON.stringify({
+        title: args.title || "AI整理",
+        root: args.root || null,
+        planned: planned.length,
+        ok: outcome.okCount,
+        failed: outcome.failCount,
+        at: new Date().toISOString(),
+      }),
+    );
+    return { ...outcome, entryId: outcome.entry.id, planned };
+  });
+
+  // --- window chrome ---------------------------------------------------------
+  handle("win:minimize", async () => {
+    services.win?.minimize();
+    return true;
+  });
+  handle("win:toggleMaximize", async () => {
+    const win = services.win;
+    if (!win) return false;
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return win.isMaximized();
+  });
+  handle("win:close", async () => {
+    services.win?.close();
+    return true;
+  });
+  handle("win:state", async () => ({
+    maximized: Boolean(services.win?.isMaximized()),
+    fullscreen: Boolean(services.win?.isFullScreen()),
+  }));
+
+  // --- misc ------------------------------------------------------------------
+  handle("app:openDataDir", async () => {
+    await fsp.mkdir(root, { recursive: true });
+    shell.openPath(root);
+    return true;
+  });
+  handle("app:openLogsDir", async () => {
+    await fsp.mkdir(userPath("logs"), { recursive: true });
+    shell.openPath(userPath("logs"));
+    return true;
+  });
+  handle("app:defaults", async () => DEFAULT_SETTINGS);
+
+  // --- LAN API (iOS app) -----------------------------------------------------
+  handle("lan:status", async () => lanStatus());
+  handle("lan:set", async (args) => {
+    const patch = {};
+    if (typeof args?.enabled === "boolean") patch.lanEnabled = args.enabled;
+    const port = Number(args?.port);
+    if (Number.isInteger(port) && port >= 1024 && port <= 65535) patch.lanPort = port;
+    const current = readSettings(services.db);
+    if (patch.lanEnabled && !(patch.lanToken || current.lanToken)) {
+      patch.lanToken = crypto.randomBytes(16).toString("hex");
+    }
+    if (Object.keys(patch).length) writeSettings(services.db, patch);
+    await syncLanApi();
+    return lanStatus();
+  });
+  handle("lan:rotateToken", async () => {
+    writeSettings(services.db, { lanToken: crypto.randomBytes(16).toString("hex") });
+    await syncLanApi();
+    return lanStatus();
+  });
+  handle("sys:stats", async () => {
+    const ramTotal = os.totalmem();
+    startNpuMonitor();
+    return { ramTotal, ramUsed: ramTotal - os.freemem(), npu: npuMonitor.latest };
+  });
+}
+
+// ---------------------------------------------------------------- window
+const WINDOW_STATE_KEY = "window";
+
+/** Previous window bounds, dropped when they no longer land on any display. */
+function readWindowState() {
+  try {
+    const saved = services.db?.getSetting(WINDOW_STATE_KEY, null);
+    if (!saved || typeof saved !== "object") return null;
+    const width = Math.max(1040, Number(saved.width) || 0);
+    const height = Math.max(640, Number(saved.height) || 0);
+    const maximized = Boolean(saved.maximized);
+    const x = Number.isFinite(saved.x) ? Number(saved.x) : null;
+    const y = Number.isFinite(saved.y) ? Number(saved.y) : null;
+    if (x === null || y === null) return { width, height, maximized };
+    const visible = screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return x < a.x + a.width - 80 && x + width > a.x + 80 && y < a.y + a.height - 40 && y + height > a.y + 40;
+    });
+    return visible ? { x, y, width, height, maximized } : { width, height, maximized };
+  } catch {
+    return null;
+  }
+}
+
+function saveWindowState(win) {
+  if (!win || win.isDestroyed() || !services.db) return;
+  try {
+    const b = win.isMaximized() || win.isFullScreen() ? win.getNormalBounds() : win.getBounds();
+    services.db.setSetting(WINDOW_STATE_KEY, {
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      maximized: win.isMaximized(),
+    });
+  } catch {
+    /* window state is best-effort */
+  }
+}
+
+function createWindow() {
+  const saved = readWindowState();
+  const win = new BrowserWindow({
+    width: saved?.width ?? 1500,
+    height: saved?.height ?? 940,
+    ...(saved?.x !== undefined && saved?.x !== null && saved?.y !== undefined && saved?.y !== null
+      ? { x: saved.x, y: saved.y }
+      : {}),
+    minWidth: 1040,
+    minHeight: 640,
+    backgroundColor: "#0d0f13",
+    show: false,
+    title: "AI File Studio",
+    // Frameless: the app draws its own title bar and caption buttons, so the window
+    // never shows the stock Windows chrome / a default tab strip.
+    frame: false,
+    thickFrame: true,
+    roundedCorners: true,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.mjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webSecurity: true,
+      spellcheck: false,
+    },
+  });
+  services.win = win;
+  Menu.setApplicationMenu(null);
+  win.setMenuBarVisibility(false);
+  if (saved?.maximized) win.maximize();
+  win.once("ready-to-show", () => win.show());
+
+  // Remember the last window size/position (debounced while dragging).
+  let saveTimer = null;
+  const queueWindowSave = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveWindowState(win), 400);
+  };
+  win.on("resize", queueWindowSave);
+  win.on("move", queueWindowSave);
+  win.on("maximize", queueWindowSave);
+  win.on("unmaximize", queueWindowSave);
+  win.on("close", () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveWindowState(win);
+  });
+
+  const pushWinState = () =>
+    send("win:state", { maximized: win.isMaximized(), fullscreen: win.isFullScreen() });
+  win.on("maximize", pushWinState);
+  win.on("unmaximize", pushWinState);
+  win.on("enter-full-screen", pushWinState);
+  win.on("leave-full-screen", pushWinState);
+
+  win.webContents.on("before-input-event", (_e, input) => {
+    if (input.key === "F12" && input.type === "keyDown") win.webContents.toggleDevTools();
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    win.loadURL(devUrl).catch(() => {
+      setTimeout(() => win.loadURL(devUrl).catch(() => {}), 800);
+    });
+  } else {
+    win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+  }
+  win.on("closed", () => {
+    services.win = null;
+  });
+}
+
+// ---------------------------------------------------------------- lifecycle
+app.on("before-quit", () => {
+  try {
+    npuMonitor.proc?.kill();
+  } catch {}
+  void lan?.stop();
+});
+
+app.whenReady().then(async () => {
+  root = app.getPath("userData");
+  await fsp.mkdir(root, { recursive: true });
+  await fsp.mkdir(userPath("logs"), { recursive: true });
+  // Older builds wrote the monitor helper into the data folder itself.
+  for (const legacy of ["npu-monitor.ps1", "npu-luid.txt"]) {
+    await fsp.rm(userPath(legacy), { force: true }).catch(() => {});
+  }
+
+  services.db = await new StudioDb(userPath("index.sqlite")).init();
+  services.credentials = makeCredentialStore(services.db);
+  const cacheDir = readSettings(services.db).thumbCacheDir || userPath("thumbnails");
+  services.thumbs = new ThumbnailService(cacheDir);
+  try {
+    await services.thumbs.ensureDir();
+  } catch {
+    // A removed drive or a read-only folder must not stop the app from starting.
+    services.thumbs = new ThumbnailService(userPath("thumbnails"));
+    await services.thumbs.ensureDir();
+  }
+
+  await syncLanApi();
+  registerMediaProtocol();
+  registerIpc();
+  createWindow();
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+}).catch((err) => {
+  console.error("Fatal startup error:", err);
+  dialog.showErrorBox("AI File Studio を起動できませんでした", String(err?.stack || err));
+  app.quit();
+});
+
+app.on("window-all-closed", () => {
+  if (services.db) services.db.persistNow();
+  if (process.platform !== "darwin") app.quit();
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("[uncaught]", err);
+});
+process.on("unhandledRejection", (err) => {
+  console.error("[unhandled]", err);
+});
+
+export { isDev };

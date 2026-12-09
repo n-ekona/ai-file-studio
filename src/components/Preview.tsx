@@ -1,0 +1,889 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useStudio } from "../store/useStudio";
+import type { FileEntry } from "../lib/types";
+import {
+  formatBytes, formatDate, formatDuration, formatNumber, formatTimecode, kindLabel, KIND_COLOR,
+} from "../lib/format";
+import { Icon, KIND_GLYPH } from "./icons";
+import { isDesktop } from "../lib/bridge";
+import { computeSpectrogram, decodePeaks, probeVideo } from "../lib/media";
+
+function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+  return (
+    <div className="info-row">
+      <span className="info-label">{label}</span>
+      <span className={`info-value ${mono ? "mono" : ""}`}>{value}</span>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ image
+function ImagePreview({ entry }: { entry: FileEntry }) {
+  const api = useStudio((s) => s.api)!;
+  const next = useStudio((s) => s.listing.entries.filter((e) => e.kind === "image"));
+  const index = next.findIndex((e) => e.path === entry.path);
+  const go = (delta: number) => {
+    const target = next[(index + delta + next.length) % next.length];
+    if (target) {
+      useStudio.getState().select(target.path);
+      useStudio.getState().setLightbox(target.path);
+    }
+  };
+  return (
+    <div className="media-box image">
+      <img src={api.fileUrl(entry.path)} alt={entry.name} onClick={() => useStudio.getState().setLightbox(entry.path)} />
+      <div className="media-hint">クリックで拡大 · ←→ で前後</div>
+      {next.length > 1 ? (
+        <div className="media-nav">
+          <button className="icon-btn" onClick={() => go(-1)} title="前の画像">
+            <Icon name="back" size={14} />
+          </button>
+          <span>
+            {index + 1} / {next.length}
+          </span>
+          <button className="icon-btn" onClick={() => go(1)} title="次の画像">
+            <Icon name="forward" size={14} />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ video
+function VideoPreview({ entry }: { entry: FileEntry }) {
+  const api = useStudio((s) => s.api)!;
+  const ref = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [speed, setSpeed] = useState(1);
+  const [fps, setFps] = useState<number | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const url = api.fileUrl(entry.path);
+
+  useEffect(() => {
+    setError(null);
+    setFps(null);
+    setSize(null);
+    setTime(0);
+    setPlaying(false);
+    probeVideo(url)
+      .then((info) => {
+        setSize({ w: info.width, h: info.height });
+        if (info.fps) setFps(info.fps);
+      })
+      .catch(() => {
+        /* metadata probe is best-effort */
+      });
+  }, [url]);
+
+  const toggle = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.paused) {
+      void el.play().catch(() => setError("この動画を再生できません（コーデック非対応の可能性）"));
+    } else {
+      el.pause();
+    }
+  };
+
+  const step = (frames: number) => {
+    const el = ref.current;
+    if (!el) return;
+    el.pause();
+    el.currentTime = Math.max(0, Math.min(el.duration || 0, el.currentTime + frames / (fps || 30)));
+  };
+
+  return (
+    <div className="video-wrap">
+      <video
+        ref={ref}
+        src={url}
+        onLoadedMetadata={(e) => {
+          setDuration(e.currentTarget.duration || 0);
+          setSize({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight });
+        }}
+        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onError={() => setError("この動画を読み込めません（コーデック非対応の可能性）")}
+        onClick={toggle}
+        playsInline
+      />
+      {error ? <div className="media-error">{error}</div> : null}
+      <div className="video-controls">
+        <button className="icon-btn" onClick={toggle} title={playing ? "一時停止" : "再生"}>
+          <Icon name={playing ? "pause" : "play"} size={15} />
+        </button>
+        <span className="time mono">{formatTimecode(time, fps || 30)}</span>
+        <input
+          className="seek"
+          type="range"
+          min={0}
+          max={duration || 0}
+          step={0.01}
+          value={Math.min(time, duration || 0)}
+          onChange={(e) => {
+            const el = ref.current;
+            if (el) el.currentTime = Number(e.target.value);
+          }}
+        />
+        <span className="time mono">{formatDuration(duration)}</span>
+        <button className="icon-btn" onClick={() => step(-1)} title="1フレーム戻る">
+          ‹|
+        </button>
+        <button className="icon-btn" onClick={() => step(1)} title="1フレーム進む">
+          |›
+        </button>
+        <div className="vol">
+          <Icon name="wifi" size={13} />
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setVolume(v);
+              if (ref.current) ref.current.volume = v;
+            }}
+          />
+        </div>
+        <select
+          value={speed}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setSpeed(v);
+            if (ref.current) ref.current.playbackRate = v;
+          }}
+          title="再生速度"
+        >
+          {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
+            <option key={r} value={r}>
+              {r}×
+            </option>
+          ))}
+        </select>
+        <button
+          className="icon-btn"
+          title="フルスクリーン"
+          onClick={() => void ref.current?.requestFullscreen?.()}
+        >
+          <Icon name="fullscreen" size={14} />
+        </button>
+      </div>
+      <div className="media-facts">
+        <span>{size ? `${size.w}×${size.h}` : "解像度 —"}</span>
+        <span>{fps ? `${fps} fps` : "fps 計測中"}</span>
+        <span>{formatDuration(duration)}</span>
+        <span>{entry.ext.toUpperCase()}</span>
+        <span>{duration ? `${Math.round((entry.size * 8) / duration / 1000)} kbps` : "—"}</span>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ audio
+function AudioPreview({ entry }: { entry: FileEntry }) {
+  const api = useStudio((s) => s.api)!;
+  const url = api.fileUrl(entry.path);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const specRef = useRef<HTMLCanvasElement>(null);
+  const [decoded, setDecoded] = useState<{
+    peaks: Float32Array;
+    duration: number;
+    sampleRate: number;
+    channels: number;
+    audioBuffer: AudioBuffer;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const [volume, setVolume] = useState(1);
+  const [spectrogram, setSpectrogram] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setDecoded(null);
+    setError(null);
+    if (!isDesktop) return;
+    decodePeaks(url, 900)
+      .then((d) => alive && setDecoded(d))
+      .catch((err) => alive && setError((err as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = speed;
+  }, [speed]);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = volume;
+  }, [volume]);
+
+  // Waveform + playhead
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !decoded) return;
+    const draw = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+      const peaks = decoded.peaks;
+      const progress = decoded.duration ? time / decoded.duration : 0;
+      const mid = h / 2;
+      for (let x = 0; x < w; x++) {
+        const i = Math.floor((x / w) * peaks.length);
+        const amp = Math.max(1, peaks[i] * (h / 2) * 0.92);
+        ctx.fillStyle = x / w < progress ? "#7c9cff" : "rgba(124,156,255,0.35)";
+        ctx.fillRect(x, mid - amp, 1, amp * 2);
+      }
+      ctx.fillStyle = "#ffffffcc";
+      const px = progress * w;
+      ctx.fillRect(px, 0, 1, h);
+    };
+    draw();
+    if (!playing) return;
+    let raf = 0;
+    const loop = () => {
+      draw();
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [decoded, time, playing]);
+
+  // Spectrogram
+  useEffect(() => {
+    const canvas = specRef.current;
+    if (!canvas || !decoded || !spectrogram) return;
+    const { columns, fftSize } = computeSpectrogram(decoded.audioBuffer, 20);
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = "#0b0d12";
+    ctx.fillRect(0, 0, w, h);
+    const colW = w / Math.max(1, columns.length);
+    for (let x = 0; x < columns.length; x++) {
+      const col = columns[x];
+      for (let y = 0; y < fftSize / 2; y += 2) {
+        const mag = col[y];
+        if (mag <= 0.02) continue;
+        const hue = 240 - mag * 220;
+        ctx.fillStyle = `hsla(${hue}, 95%, ${Math.min(65, 12 + mag * 70)}%, ${Math.min(1, mag + 0.15)})`;
+        ctx.fillRect(x * colW, h - (y / (fftSize / 2)) * h, Math.max(1, colW), Math.max(1, h / (fftSize / 2)) + 1);
+      }
+    }
+  }, [decoded, spectrogram]);
+
+  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = audioRef.current;
+    if (!el || !decoded) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    el.currentTime = ratio * decoded.duration;
+    setTime(el.currentTime);
+  };
+
+  return (
+    <div className="audio-wrap">
+      <audio
+        ref={audioRef}
+        src={url}
+        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onError={() => setError("この音声を再生できません（コーデック非対応の可能性）")}
+      />
+      <div className="wave-wrap" onClick={seek}>
+        {decoded ? <canvas ref={canvasRef} className="waveform" /> : <div className="wave-placeholder">{error ? "波形を生成できません" : "波形を解析中…"}</div>}
+      </div>
+      <div className="audio-controls">
+        <button
+          className="btn primary small"
+          onClick={() => {
+            const el = audioRef.current;
+            if (!el) return;
+            if (el.paused) void el.play().catch(() => setError("この音声を再生できません"));
+            else el.pause();
+          }}
+        >
+          <Icon name={playing ? "pause" : "play"} size={14} /> {playing ? "一時停止" : "再生"}
+        </button>
+        <span className="mono time">
+          {formatDuration(time)} / {formatDuration(decoded?.duration)}
+        </span>
+        <div className="vol">
+          <Icon name="wifi" size={13} />
+          <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
+        </div>
+        <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="再生速度">
+          {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
+            <option key={r} value={r}>
+              {r}×
+            </option>
+          ))}
+        </select>
+        <button className={`btn ghost small ${spectrogram ? "active" : ""}`} onClick={() => setSpectrogram((v) => !v)}>
+          スペクトログラム
+        </button>
+      </div>
+      {spectrogram ? (
+        <div className="spec-wrap">
+          <canvas ref={specRef} className="spectrogram" />
+          <p className="muted small">先頭20秒のスペクトログラム（簡易表示）</p>
+        </div>
+      ) : null}
+      {decoded ? (
+        <div className="media-facts">
+          <span>{formatNumber(decoded.sampleRate)} Hz</span>
+          <span>{decoded.channels === 1 ? "モノラル" : `${decoded.channels}ch`}</span>
+          <span>{formatDuration(decoded.duration)}</span>
+          <span>{entry.ext.toUpperCase()}</span>
+          <span>{formatBytes(entry.size)}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ text
+function TextPreview({ entry }: { entry: FileEntry }) {
+  const api = useStudio((s) => s.api)!;
+  const [state, setState] = useState<{ text: string; truncated: boolean; error?: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setState(null);
+    api
+      .readText(entry.path)
+      .then((r) => alive && setState({ text: r.text, truncated: r.truncated }))
+      .catch((err) => alive && setState({ text: "", truncated: false, error: (err as Error).message }));
+    return () => {
+      alive = false;
+    };
+  }, [api, entry.path]);
+
+  if (!state) return <div className="media-loading"><span className="spinner" /> 読み込み中…</div>;
+  if (state.error) return <div className="media-error">{state.error}</div>;
+
+  const lines = state.text.split("\n");
+  return (
+    <div className="text-preview">
+      {state.truncated ? <div className="notice">大きいファイルのため先頭のみ表示しています</div> : null}
+      <div className="code-lines">
+        {lines.slice(0, 4000).map((line, i) => (
+          <div className="code-line" key={i}>
+            <span className="line-no">{i + 1}</span>
+            <span className="line-text">{line || " "}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 3D
+function ModelPreview({ entry }: { entry: FileEntry }) {
+  const api = useStudio((s) => s.api)!;
+  const [stats, setStats] = useState<{ meshes?: number; materials?: number; nodes?: number; animations?: number; triangles?: number; vertices?: number } | null>(null);
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    setStats(null);
+    setNote("");
+    const ext = entry.ext;
+    const run = async () => {
+      try {
+        if (ext === "glb" || ext === "gltf") {
+          if (entry.size > 120 * 1024 * 1024) {
+            setNote("ファイルが大きいため構造解析を省略しました");
+            return;
+          }
+          const res = await fetch(api.fileUrl(entry.path));
+          const buf = await res.arrayBuffer();
+          let json: Record<string, unknown> | null = null;
+          if (ext === "glb") {
+            const view = new DataView(buf);
+            const magic = view.getUint32(0, true);
+            if (magic !== 0x46546c67) throw new Error("GLBヘッダーが不正です");
+            let offset = 12;
+            while (offset < buf.byteLength) {
+              const len = view.getUint32(offset, true);
+              const type = view.getUint32(offset + 4, true);
+              if (type === 0x4e4f534a) {
+                json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, offset + 8, len)));
+                break;
+              }
+              offset += 8 + len;
+            }
+          } else {
+            json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf).subarray(0, Math.min(buf.byteLength, 8_000_000))));
+          }
+          if (json && alive) {
+            const j = json as {
+              meshes?: unknown[];
+              materials?: unknown[];
+              nodes?: unknown[];
+              animations?: unknown[];
+              accessors?: { count?: number }[];
+            };
+            setStats({
+              meshes: j.meshes?.length ?? 0,
+              materials: j.materials?.length ?? 0,
+              nodes: j.nodes?.length ?? 0,
+              animations: j.animations?.length ?? 0,
+            });
+            setNote("glTF構造を解析しました（プレビュー描画は未実装）");
+          }
+        } else if (ext === "stl") {
+          const binary = entry.size > 84;
+          setStats({ triangles: Math.max(0, Math.round((entry.size - 84) / 50)) });
+          setNote(binary ? "バイナリSTLの三角形数をサイズから推定" : "STLファイル");
+        } else if (ext === "obj") {
+          const { text } = await api.readText(entry.path);
+          const vertices = (text.match(/^v\s/gm) || []).length;
+          const triangles = (text.match(/^f\s/gm) || []).length;
+          setStats({ vertices, triangles });
+          setNote("OBJの先頭400KBから集計");
+        } else {
+          setNote(`${ext.toUpperCase()} はメタデータ表示のみ対応しています`);
+        }
+      } catch (err) {
+        setNote((err as Error).message);
+      }
+    };
+    if (isDesktop) void run();
+    else setNote("3Dファイルの解析はデスクトップ版で動作します");
+    return () => {
+      alive = false;
+    };
+  }, [api, entry.path, entry.ext, entry.size]);
+
+  return (
+    <div className="model-preview">
+      <div className="model-art" style={{ borderColor: KIND_COLOR.model3d }}>
+        <span>{KIND_GLYPH.model3d}</span>
+        <strong>{entry.ext.toUpperCase()}</strong>
+      </div>
+      {stats ? (
+        <div className="model-stats">
+          {stats.meshes != null ? <InfoRow label="メッシュ" value={formatNumber(stats.meshes)} /> : null}
+          {stats.materials != null ? <InfoRow label="マテリアル" value={formatNumber(stats.materials)} /> : null}
+          {stats.nodes != null ? <InfoRow label="ノード" value={formatNumber(stats.nodes)} /> : null}
+          {stats.animations != null ? <InfoRow label="アニメーション" value={formatNumber(stats.animations)} /> : null}
+          {stats.triangles ? <InfoRow label="三角形" value={`≈ ${formatNumber(stats.triangles)}`} /> : null}
+          {stats.vertices ? <InfoRow label="頂点" value={`≈ ${formatNumber(stats.vertices)}`} /> : null}
+        </div>
+      ) : null}
+      {note ? <p className="muted small">{note}</p> : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ panel
+export function PreviewPanel() {
+  const listing = useStudio((s) => s.listing);
+  const selection = useStudio((s) => s.selection);
+  const tagsMap = useStudio((s) => s.tags);
+  const api = useStudio((s) => s.api);
+  const boot = useStudio((s) => s.boot);
+  const [insight, setInsight] = useState<{ summary: string; model: string; confidence: number | null } | null>(null);
+  const [tagDraft, setTagDraft] = useState("");
+  const [pdfFull, setPdfFull] = useState(false);
+
+  const entry: FileEntry | null = useMemo(() => {
+    const path = selection[selection.length - 1];
+    return path ? listing.entries.find((e) => e.path === path) || null : null;
+  }, [selection, listing.entries]);
+
+  useEffect(() => {
+    if (!api || !entry || entry.isDir) {
+      setInsight(null);
+      return;
+    }
+    let alive = true;
+    api
+      .insight(entry.path)
+      .then((v) => alive && setInsight(v ? { summary: v.summary, model: v.model, confidence: v.confidence } : null))
+      .catch(() => alive && setInsight(null));
+    return () => {
+      alive = false;
+    };
+  }, [api, entry]);
+
+  useEffect(() => {
+    setPdfFull(false);
+  }, [entry?.path]);
+
+  // Escape leaves the in-app full-screen PDF view before anything else reacts to it.
+  useEffect(() => {
+    if (!pdfFull) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setPdfFull(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [pdfFull]);
+
+  if (!entry) {
+    return (
+      <div className="preview-empty">
+        <Icon name="layers" size={30} />
+        <h3>プレビュー</h3>
+        <p>ファイルを選択すると、画像・動画・音声・PDF・テキスト・3Dの内容をここで確認できます。</p>
+        <div className="preview-hints">
+          <span>Space: 拡大表示</span>
+          <span>← →: 前後のファイル</span>
+          <span>Ctrl+Shift+A: AI解析</span>
+        </div>
+      </div>
+    );
+  }
+
+  const tags = tagsMap[entry.path] || [];
+  const related = entry.isDir
+    ? []
+    : listing.entries
+        .filter((e) => !e.isDir && e.path !== entry.path && e.name.slice(0, 4).toLowerCase() === entry.name.slice(0, 4).toLowerCase())
+        .slice(0, 6);
+
+  return (
+    <div className="preview">
+      <div className="preview-head">
+        <div className="preview-title">
+          <span className="kind-dot" style={{ background: KIND_COLOR[entry.kind] }} />
+          <span className="preview-name" title={entry.name}>{entry.name}</span>
+        </div>
+        <div className="preview-actions">
+          <button className="icon-btn" title="パスをコピー" onClick={() => void useStudio.getState().copyPath(entry.path)}>
+            <Icon name="copy" size={14} />
+          </button>
+          <button className="icon-btn" title="既定のアプリで開く" onClick={() => void api?.openPath(entry.path)}>
+            <Icon name="external" size={14} />
+          </button>
+          <button className="icon-btn" title="エクスプローラーで表示" onClick={() => void api?.revealPath(entry.path)}>
+            <Icon name="folder" size={14} />
+          </button>
+          {entry.ext === "pdf" && isDesktop ? (
+            <button className="icon-btn" title="全画面で表示" onClick={() => setPdfFull(true)}>
+              <Icon name="fullscreen" size={14} />
+            </button>
+          ) : null}
+          {!entry.isDir ? (
+            <button className="icon-btn" title="AIで解析" onClick={() => void useStudio.getState().analyzeFiles([entry.path])}>
+              <Icon name="sparkles" size={14} />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="preview-body">
+        {entry.kind === "image" ? <ImagePreview entry={entry} /> : null}
+        {entry.kind === "video" ? <VideoPreview entry={entry} /> : null}
+        {entry.kind === "audio" ? <AudioPreview entry={entry} /> : null}
+        {entry.kind === "model3d" ? <ModelPreview entry={entry} /> : null}
+        {entry.ext === "pdf" ? (
+          isDesktop ? (
+            <div className="pdf-wrap">
+              <iframe className="pdf-frame" src={api!.fileUrl(entry.path)} title={entry.name} />
+              <button className="pdf-expand" title="全画面で表示" onClick={() => setPdfFull(true)}>
+                <Icon name="fullscreen" size={13} /> 全画面
+              </button>
+            </div>
+          ) : (
+            <div className="media-error">PDFプレビューはデスクトップ版で利用できます</div>
+          )
+        ) : null}
+        {["code", "document"].includes(entry.kind) && entry.ext !== "pdf" ? <TextPreview entry={entry} /> : null}
+        {entry.isDir || ["other", "archive"].includes(entry.kind) ? (
+          <div className="generic-preview">
+            <div className="generic-glyph" style={{ color: KIND_COLOR[entry.kind] }}>
+              {entry.isDir ? "📁" : KIND_GLYPH[entry.kind] || "📦"}
+            </div>
+            <span className="generic-kind">{entry.isDir ? "フォルダ" : `${kindLabel(entry.kind)} · ${entry.ext.toUpperCase() || "—"}`}</span>
+            <span className="muted">{formatBytes(entry.size)}</span>
+          </div>
+        ) : null}
+
+        <div className="preview-section">
+          <h4>ファイル情報</h4>
+          <InfoRow label="サイズ" value={entry.isDir ? "—" : formatBytes(entry.size)} />
+          <InfoRow label="種類" value={kindLabel(entry.kind)} />
+          <InfoRow label="拡張子" value={entry.ext ? `.${entry.ext}` : "—"} />
+          <InfoRow label="作成日時" value={formatDate(entry.ctime)} />
+          <InfoRow label="更新日時" value={formatDate(entry.mtime)} />
+          <InfoRow
+            label="パス"
+            mono
+            value={
+              <span className="path-copy">
+                <span className="path-text">{entry.path}</span>
+                <button
+                  className="icon-btn tiny"
+                  title="パスをコピー"
+                  aria-label="パスをコピー"
+                  onClick={() => void useStudio.getState().copyPath(entry.path)}
+                >
+                  <Icon name="copy" size={12} />
+                </button>
+              </span>
+            }
+          />
+          {entry.error ? <InfoRow label="状態" value={<span className="warn">{entry.error}</span>} /> : null}
+        </div>
+
+        <div className="preview-section">
+          <h4>タグ</h4>
+          <div className="tag-cloud">
+            {tags.map((t) => (
+              <span key={`${t.tag}-${t.source}`} className={`tag-chip ${t.source}`}>
+                {t.source === "ai" ? "✦" : ""}
+                {t.tag}
+                <button
+                  className="tag-x"
+                  title={t.source === "ai" ? "AIタグを削除" : "タグを削除"}
+                  onClick={() => void useStudio.getState().removeTag(t.tag, entry.path)}
+                >
+                  <Icon name="x" size={10} />
+                </button>
+              </span>
+            ))}
+            {!tags.length ? <span className="muted small">タグなし</span> : null}
+          </div>
+          <form
+            className="tag-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!tagDraft.trim()) return;
+              void useStudio.getState().addTag(tagDraft.trim(), [entry.path]);
+              setTagDraft("");
+            }}
+          >
+            <input value={tagDraft} placeholder="タグを追加（#は不要）" onChange={(e) => setTagDraft(e.target.value)} />
+            <button className="btn ghost small" type="submit">
+              追加
+            </button>
+          </form>
+        </div>
+
+        <div className="preview-section">
+          <h4>
+            AI解析 <span className="ai-mark">✦ AIによる推定</span>
+          </h4>
+          {insight ? (
+            <>
+              <p className="ai-summary">{insight.summary || "（説明なし）"}</p>
+              <p className="muted small">
+                モデル: {insight.model || "—"}
+                {insight.confidence != null ? ` · 確信度 ${Math.round(insight.confidence * 100)}%` : ""}
+              </p>
+            </>
+          ) : (
+            <p className="muted small">
+              まだ解析されていません。「✦」ボタンでこのファイルをAI解析できます。
+              {boot?.providers.length ? "" : "（設定 → AI でプロバイダーを追加してください）"}
+            </p>
+          )}
+        </div>
+
+        {related.length ? (
+          <div className="preview-section">
+            <h4>
+              関連ファイル候補 <span className="ai-mark">名前の類似から推定</span>
+            </h4>
+            <div className="related-list">
+              {related.map((r) => (
+                <button key={r.path} className="related-item" onClick={() => useStudio.getState().select(r.path)}>
+                  <span>{KIND_GLYPH[r.kind] || "📦"}</span>
+                  <span className="related-name">{r.name}</span>
+                  <span className="muted small">{formatBytes(r.size)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {pdfFull && entry.ext === "pdf" && isDesktop ? (
+        <div className="pdf-fullscreen" role="dialog" aria-label={`${entry.name} を全画面で表示`}>
+          <div className="pdf-fullscreen-bar">
+            <span className="lightbox-name">{entry.name}</span>
+            <div className="lightbox-tools">
+              <button className="icon-btn" title="既定のアプリで開く" onClick={() => void api?.openPath(entry.path)}>
+                <Icon name="external" size={15} />
+              </button>
+              <button className="icon-btn" title="閉じる (Esc)" onClick={() => setPdfFull(false)}>
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+          </div>
+          <iframe className="pdf-frame full" src={api!.fileUrl(entry.path)} title={entry.name} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ lightbox
+export function ImageLightbox() {
+  const path = useStudio((s) => s.lightboxPath);
+  const api = useStudio((s) => s.api);
+  const entries = useStudio((s) => s.listing.entries);
+  const images = useMemo(() => entries.filter((e) => e.kind === "image"), [entries]);
+  const [zoom, setZoom] = useState(1);
+  const [rotate, setRotate] = useState(0);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const moved = useRef(false);
+
+  const index = images.findIndex((e) => e.path === path);
+
+  const move = useCallback(
+    (delta: number) => {
+      if (!images.length) return;
+      const next = images[(index + delta + images.length) % images.length];
+      useStudio.getState().select(next.path);
+      useStudio.getState().setLightbox(next.path);
+      setZoom(1);
+      setRotate(0);
+      setOffset({ x: 0, y: 0 });
+    },
+    [images, index],
+  );
+
+  useEffect(() => {
+    if (!path) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") useStudio.getState().setLightbox(null);
+      if (e.key === "ArrowRight") move(1);
+      if (e.key === "ArrowLeft") move(-1);
+      if (e.key === "+" || e.key === "=") setZoom((z) => Math.min(8, z * 1.2));
+      if (e.key === "-") setZoom((z) => Math.max(0.1, z / 1.2));
+      if (e.key === "0") {
+        setZoom(1);
+        setOffset({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [path, move]);
+
+  useEffect(() => {
+    setZoom(1);
+    setRotate(0);
+    setOffset({ x: 0, y: 0 });
+  }, [path]);
+
+  if (!path || !api) return null;
+  const file = images.find((e) => e.path === path);
+
+  return (
+    <div className="lightbox" onClick={() => useStudio.getState().setLightbox(null)}>
+      <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
+        <span className="lightbox-name">{file?.name || path}</span>
+        <div className="lightbox-tools">
+          <button className="icon-btn" onClick={() => setZoom((z) => Math.max(0.1, z / 1.2))} title="縮小 (-)">
+            <Icon name="zoomOut" size={15} />
+          </button>
+          <span className="mono small">{Math.round(zoom * 100)}%</span>
+          <button className="icon-btn" onClick={() => setZoom((z) => Math.min(8, z * 1.2))} title="拡大 (+)">
+            <Icon name="zoomIn" size={15} />
+          </button>
+          <button className="btn ghost small" onClick={() => setZoom(1)} title="100%">
+            100%
+          </button>
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              setZoom(1);
+              setOffset({ x: 0, y: 0 });
+              setRotate(0);
+            }}
+          >
+            フィット
+          </button>
+          <button className="icon-btn" onClick={() => setRotate((r) => (r + 90) % 360)} title="回転">
+            <Icon name="rotate" size={15} />
+          </button>
+          <span className="small muted">
+            {index + 1} / {images.length}
+          </span>
+          <button className="icon-btn" onClick={() => useStudio.getState().setLightbox(null)} title="閉じる (Esc)">
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+      </div>
+      <div
+        className="lightbox-stage"
+        onMouseDown={(e) => {
+          press.current = { x: e.clientX, y: e.clientY };
+          moved.current = false;
+          drag.current = { x: e.clientX - offset.x, y: e.clientY - offset.y };
+        }}
+        onMouseMove={(e) => {
+          if (!drag.current) return;
+          if (press.current && (Math.abs(e.clientX - press.current.x) > 4 || Math.abs(e.clientY - press.current.y) > 4)) {
+            moved.current = true;
+          }
+          setOffset({ x: e.clientX - drag.current.x, y: e.clientY - drag.current.y });
+        }}
+        onMouseUp={() => {
+          drag.current = null;
+        }}
+        onMouseLeave={() => {
+          drag.current = null;
+        }}
+        onClick={(e) => {
+          // Clicking beside the image closes the full-screen view; clicking the image
+          // itself (or a drag) keeps it open.
+          if (e.target === e.currentTarget) {
+            if (!moved.current) useStudio.getState().setLightbox(null);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onWheel={(e) => {
+          e.preventDefault();
+          setZoom((z) => Math.min(8, Math.max(0.1, z * (e.deltaY < 0 ? 1.1 : 0.9))));
+        }}
+      >
+        <img
+          src={api.fileUrl(path)}
+          alt={file?.name || ""}
+          draggable={false}
+          style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom}) rotate(${rotate}deg)` }}
+        />
+      </div>
+      <button className="lightbox-nav prev" onClick={(e) => { e.stopPropagation(); move(-1); }} title="前へ">
+        <Icon name="back" size={22} />
+      </button>
+      <button className="lightbox-nav next" onClick={(e) => { e.stopPropagation(); move(1); }} title="次へ">
+        <Icon name="forward" size={22} />
+      </button>
+    </div>
+  );
+}

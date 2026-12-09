@@ -1,0 +1,69 @@
+name: Build unsigned IPA
+
+# Mac を持っていなくても .ipa を作るためのワークフロー。
+# GitHub の macOS ランナーで XcodeGen + xcodebuild を実行し、署名なしの .ipa を artifact に出す。
+# 署名は Windows 側（Sideloadly / AltStore）で無料 Apple ID を使って行う。
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-ipa.yml"
+
+jobs:
+  build:
+    runs-on: macos-14
+    defaults:
+      run:
+        # リポジトリ直下に ios/ がある前提。ios/ だけを独立リポジトリにした場合は "" にする。
+        working-directory: ios
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Archive (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project AIFileStudio.xcodeproj \
+            -scheme AIFileStudio \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/AIFileStudio.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            archive
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/AIFileStudio.xcarchive/Products/Applications/AIFileStudio.app"
+          if [ ! -d "$APP" ]; then
+            echo "app bundle not found" >&2
+            find "$RUNNER_TEMP/AIFileStudio.xcarchive" -maxdepth 4 >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          /usr/bin/zip -qry AIFileStudio-unsigned.ipa Payload
+          /usr/bin/unzip -l AIFileStudio-unsigned.ipa | tail -5
+          ls -la AIFileStudio-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIFileStudio-unsigned-ipa
+          path: ${{ runner.temp }}/AIFileStudio-unsigned.ipa
+          if-no-files-found: error

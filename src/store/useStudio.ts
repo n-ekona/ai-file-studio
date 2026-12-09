@@ -1,0 +1,1365 @@
+import { create } from "zustand";
+import type { StudioApi } from "../lib/bridge";
+import { getApi, isDesktop } from "../lib/bridge";
+import type {
+  AiProgress, AppSettings, BootstrapData, ChatMessage, FileEntry, FileTag, OperationRecord,
+  OrganizeOperation, Proposal, ProviderConfig, ScanProgress, SearchQuery, SmartView, ViewState, Workspace,
+  VirtualFolder,
+} from "../lib/types";
+import { basename, dirname } from "../lib/format";
+import { captureFrames } from "../lib/media";
+
+export type ModalKind = "settings" | "ops" | "onboarding" | "duplicates" | "workspace" | "smart" | "changelog" | null;
+
+export interface Toast {
+  id: string;
+  kind: "info" | "success" | "error";
+  text: string;
+}
+
+interface ListingState {
+  entries: FileEntry[];
+  total: number;
+  hasMore: boolean;
+  loading: boolean;
+  error: string | null;
+}
+
+interface StudioState {
+  ready: boolean;
+  api: StudioApi | null;
+  boot: BootstrapData | null;
+  view: ViewState;
+  history: ViewState[];
+  historyIndex: number;
+  listing: ListingState;
+  selection: string[];
+  clipboard: { paths: string[]; cut: boolean };
+  lastClicked: string | null;
+  tags: Record<string, FileTag[]>;
+  tagCloud: { tag: string; count: number; ai: number }[];
+  workspaces: Workspace[];
+  smartViews: SmartView[];
+  providers: ProviderConfig[];
+  presets: BootstrapData["presets"];
+  settings: AppSettings;
+  operations: OperationRecord[];
+  modal: ModalKind;
+  editingWorkspace: Workspace | null;
+  toasts: Toast[];
+  chat: ChatMessage[];
+  chatBusy: boolean;
+  proposal: Proposal | null;
+  proposalBusy: boolean;
+  aiProgress: AiProgress | null;
+  aiAnalyzing: string | null;
+  scanProgress: ScanProgress | null;
+  duplicateGroups: { hash: string; size: number; paths: string[]; count: number }[] | null;
+  duplicateBusy: boolean;
+  rightTab: "preview" | "chat";
+  lightboxPath: string | null;
+  renameTarget: string | null;
+  paletteOpen: boolean;
+  virtualFolders: Record<string, VirtualFolder[]>;
+  virtualFilter: VirtualFolder | null;
+  tabs: TabState[];
+  activeTabId: string;
+  /** Bumped by a manual reload so thumbnails are rebuilt instead of reused. */
+  thumbEpoch: number;
+
+  init(): Promise<void>;
+  navigate(view: ViewState, opts?: { push?: boolean }): Promise<void>;
+  openFolder(path: string): Promise<void>;
+  openWorkspace(id: string): Promise<void>;
+  openSmartView(id: string): Promise<void>;
+  openTag(tag: string): Promise<void>;
+  openQuery(query: SearchQuery, label: string): Promise<void>;
+  openPaths(paths: string[], label: string, query?: SearchQuery): Promise<void>;
+  back(): Promise<void>;
+  forward(): Promise<void>;
+  up(): Promise<void>;
+  reload(): Promise<void>;
+  loadMore(): Promise<void>;
+  sortBy(sort: string): Promise<void>;
+  newTab(view?: ViewState): Promise<void>;
+  closeTab(id: string): Promise<void>;
+  switchTab(id: string): void;
+
+  select(path: string, mode?: { ctrl?: boolean; shift?: boolean }): void;
+  togglePin(path: string): Promise<void>;
+  openPinned(path: string): Promise<void>;
+  copyPath(text: string): Promise<void>;
+  selectAll(): void;
+  clearSelection(): void;
+  setLastClicked(path: string | null): void;
+
+  patchSettings(patch: Partial<AppSettings>): Promise<void>;
+  toggleTheme(): Promise<void>;
+
+  toast(text: string, kind?: Toast["kind"]): void;
+  dismissToast(id: string): void;
+  setModal(modal: ModalKind): void;
+  setRightTab(tab: "preview" | "chat"): void;
+  setLightbox(path: string | null): void;
+  setRenameTarget(path: string | null): void;
+
+  refreshTags(paths?: string[]): Promise<void>;
+  addTag(tag: string, paths?: string[]): Promise<void>;
+  removeTag(tag: string, path: string): Promise<void>;
+  refreshTagCloud(): Promise<void>;
+  refreshProviders(): Promise<void>;
+  refreshOperations(): Promise<void>;
+
+  createFolder(): Promise<void>;
+  renamePath(path: string, newName: string): Promise<void>;
+  deleteSelection(): Promise<void>;
+  copySelection(cut?: boolean): void;
+  paste(destDir: string): Promise<void>;
+  movePaths(
+    paths: string[],
+    destDir: string,
+    mode: "move" | "copy",
+  ): Promise<{ ok: boolean; src: string; dest?: string; skipped?: string }[]>;
+
+  saveWorkspace(ws: Workspace): Promise<void>;
+  deleteWorkspace(id: string): Promise<void>;
+  moveWorkspace(id: string, direction: -1 | 1): Promise<void>;
+  movePin(path: string, direction: -1 | 1): Promise<void>;
+  saveSmartView(view: SmartView): Promise<void>;
+  scanIndex(): Promise<void>;
+  undoOperation(id: string): Promise<void>;
+  redoOperation(id: string): Promise<void>;
+  findDuplicates(): Promise<void>;
+
+  sendChat(text: string): Promise<void>;
+  /** Run the file operations the AI queued in a chat reply (after the user approves). */
+  executeChatActions(messageId: string): Promise<void>;
+  dismissChatActions(messageId: string): void;
+  undoChatAction(messageId: string): Promise<void>;
+  clearChat(): void;
+  analyzeFiles(paths?: string[]): Promise<void>;
+  proposeOrganization(instruction?: string): Promise<void>;
+  executeProposal(operations: OrganizeOperation[]): Promise<void>;
+  dismissProposal(): void;
+  addProvider(presetId: string): Promise<void>;
+  nextId(prefix: string): string;
+}
+
+const uid = (prefix: string) =>
+  `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+const DEFAULT_SETTINGS: AppSettings = {
+  theme: "dark",
+  thumbSize: 168,
+  viewMode: "grid",
+  sort: "name",
+  order: "asc",
+  sidebarWidth: 248,
+  previewWidth: 400,
+  previewOpen: true,
+  allowedRoots: [],
+  excludedRoots: [],
+  privacyNoticeAccepted: false,
+  autoIndex: true,
+  scanLimit: 200000,
+  showHidden: false,
+  accentKind: "all",
+  pinnedPaths: [],
+  onboarded: false,
+  providerOrder: [],
+  thumbCacheDir: "",
+  lanEnabled: false,
+  lanPort: 47831,
+  lanToken: "",
+};
+
+const emptyListing: ListingState = { entries: [], total: 0, hasMore: false, loading: false, error: null };
+const PAGE_SIZE = 400;
+
+/**
+ * Network drives / NAS places have no Recycle Bin, so the trash step fails there.
+ * Offer the same explicit permanent-delete confirmation the manual delete uses and
+ * return how many items were deleted.
+ */
+async function offerPermanentDelete(
+  results: { ok: boolean; path?: string; error?: string; noTrash?: boolean }[],
+): Promise<number> {
+  const api = useStudio.getState().api;
+  const failed = results.filter((r): r is { ok: boolean; path: string; noTrash?: boolean } => !r.ok && !!r.noTrash && !!r.path);
+  if (!api || !failed.length) return 0;
+  const ok = window.confirm(
+    `${failed.length}件はゴミ箱へ移動できませんでした（ネットワークドライブなど、ゴミ箱が使えない場所です）。\n\n` +
+      `完全に削除しますか？この操作は元に戻せません。\n\n` +
+      failed.slice(0, 8).map((f) => basename(f.path)).join("\n") +
+      (failed.length > 8 ? `\n…他${failed.length - 8}件` : ""),
+  );
+  if (!ok) return 0;
+  const deleted = await api.deletePaths(failed.map((f) => f.path));
+  const count = deleted.filter((d) => d.ok).length;
+  useStudio.getState().toast(`${count}件を完全に削除しました`, count === deleted.length ? "success" : "error");
+  const fail = deleted.find((d) => !d.ok);
+  if (fail) useStudio.getState().toast(fail.error || "削除できませんでした", "error");
+  return count;
+}
+
+/** 1つのタブ。ビュー・履歴・一覧・選択を自分で持つので、切替は即座に復元できる。 */
+export interface TabState {
+  id: string;
+  view: ViewState;
+  history: ViewState[];
+  historyIndex: number;
+  listing: ListingState;
+  selection: string[];
+  lastClicked: string | null;
+  loaded: boolean;
+  /** Per-tab display settings, so each tab keeps its own view mode and thumbnail size. */
+  viewMode: AppSettings["viewMode"];
+  thumbSize: number;
+}
+
+type TabLook = Pick<TabState, "viewMode" | "thumbSize">;
+
+const DEFAULT_LOOK: TabLook = { viewMode: "grid", thumbSize: 168 };
+
+const makeTab = (view: ViewState, look?: Partial<TabLook>): TabState => ({
+  id: `tab_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+  view,
+  history: [view],
+  historyIndex: 0,
+  listing: emptyListing,
+  selection: [],
+  lastClicked: null,
+  loaded: false,
+  viewMode: look?.viewMode ?? DEFAULT_LOOK.viewMode,
+  thumbSize: look?.thumbSize ?? DEFAULT_LOOK.thumbSize,
+});
+
+/** 離れる前・更新後に、今の状態をアクティブタブへ書き戻す。 */
+const commitTabs = (s: StudioState, loaded?: boolean): TabState[] =>
+  s.tabs.map((t) =>
+    t.id === s.activeTabId
+      ? {
+          ...t,
+          view: s.view,
+          history: s.history,
+          historyIndex: s.historyIndex,
+          listing: s.listing,
+          selection: s.selection,
+          lastClicked: s.lastClicked,
+          loaded: loaded ?? t.loaded,
+          viewMode: s.settings.viewMode,
+          thumbSize: s.settings.thumbSize,
+        }
+      : t,
+  );
+
+async function fetchView(state: StudioState, api: StudioApi, view: ViewState, offset: number, settings: AppSettings) {
+  if (view.paths) {
+    const all = await api.stat(view.paths);
+    const sorted = [...all].sort((a, b) => a.name.localeCompare(b.name, "ja"));
+    return {
+      entries: sorted.slice(offset, offset + PAGE_SIZE),
+      total: sorted.length,
+      hasMore: offset + PAGE_SIZE < sorted.length,
+    };
+  }
+  // Duplicate sets are browsed like a normal folder: every copy is selectable and can be
+  // trashed in bulk. Groups stay adjacent and carry their group number.
+  if (view.kind === "duplicates") {
+    const groups = state.duplicateGroups || [];
+    const paths: string[] = [];
+    const groupOf = new Map<string, number>();
+    groups.forEach((g, i) => {
+      for (const p of g.paths) {
+        if (groupOf.has(p)) continue;
+        groupOf.set(p, i + 1);
+        paths.push(p);
+      }
+    });
+    if (!paths.length) return { entries: [], total: 0, hasMore: false };
+    const stats = await api.stat(paths);
+    const entries = stats.map((e) => ({ ...e, dupGroup: groupOf.get(e.path) ?? 0 }));
+    return { entries, total: entries.length, hasMore: false };
+  }
+  // A workspace lists its registered folders instead of flattening every file inside
+  // them: double-click a tile to browse that folder in place.
+  if (view.kind === "workspace" && view.roots?.length) {
+    let metas: FileEntry[] = [];
+    try {
+      metas = await api.stat(view.roots);
+    } catch {
+      metas = [];
+    }
+    const entries = view.roots.map((root, i) => {
+      const hit = metas[i];
+      if (hit && hit.path) return { ...hit, isDir: true, kind: "folder" as const };
+      return {
+        path: root,
+        name: basename(root) || root,
+        ext: "",
+        isDir: true,
+        kind: "folder" as const,
+        size: 0,
+        mtime: 0,
+        ctime: 0,
+      };
+    });
+    entries.sort((a, b) => a.name.localeCompare(b.name, "ja"));
+    return { entries, total: entries.length, hasMore: false };
+  }
+  const opts = { offset, limit: PAGE_SIZE, sort: settings.sort, order: settings.order };
+  if (view.kind === "folder" && view.path) {
+    const res = await api.list(view.path, opts);
+    return { entries: res.entries, total: res.total, hasMore: res.hasMore };
+  }
+  if (view.roots?.length) {
+    const res = await api.listRoots(view.roots, opts);
+    return { entries: res.entries, total: res.total, hasMore: res.hasMore };
+  }
+  if (view.query) {
+    const rows = await api.search({ ...view.query, limit: view.query.limit ?? 4000 });
+    return { entries: rows.slice(offset, offset + PAGE_SIZE), total: rows.length, hasMore: offset + PAGE_SIZE < rows.length };
+  }
+  if (view.kind === "virtual") {
+    const ws = state.workspaces.find((w) => w.id === view.virtualWorkspaceId);
+    if (!ws || !state.virtualFolders[ws.id]) return { entries: [], total: 0, hasMore: false };
+    const folder = state.virtualFolders[ws.id].find((f) => f.id === view.virtualFolderId);
+    if (!folder) return { entries: [], total: 0, hasMore: false };
+    const roots = folder.mode === "roots" && folder.roots?.length ? folder.roots : ws.roots || [];
+    if (!roots.length) return { entries: [], total: 0, hasMore: false };
+    const offset2 = Math.max(0, offset);
+    const limit = Math.max(PAGE_SIZE, offset2 + PAGE_SIZE);
+    const all = await api.listRoots(roots, { offset: 0, limit, sort: settings.sort, order: settings.order });
+    let entries = all.entries;
+    if (folder.mode === "kind" && folder.kinds?.length) {
+      const set = new Set(folder.kinds);
+      entries = entries.filter((e) => !e.isDir && set.has(e.kind));
+    }
+    const total = entries.length;
+    const slice = entries.slice(offset2, offset2 + PAGE_SIZE);
+    return { entries: slice, total, hasMore: offset2 + PAGE_SIZE < total };
+  }
+  return { entries: [], total: 0, hasMore: false };
+}
+
+export const useStudio = create<StudioState>()((set, get) => ({
+  ready: false,
+  api: null,
+  boot: null,
+  view: { kind: "folder", label: "ホーム", path: "" },
+  history: [],
+  historyIndex: -1,
+  listing: emptyListing,
+  selection: [],
+  clipboard: { paths: [], cut: false },
+  lastClicked: null,
+  tags: {},
+  tagCloud: [],
+  workspaces: [],
+  smartViews: [],
+  providers: [],
+  presets: [],
+  settings: DEFAULT_SETTINGS,
+  operations: [],
+  modal: null,
+  editingWorkspace: null,
+  toasts: [],
+  chat: [],
+  chatBusy: false,
+  proposal: null,
+  proposalBusy: false,
+  aiProgress: null,
+  aiAnalyzing: null,
+  scanProgress: null,
+  duplicateGroups: null,
+  duplicateBusy: false,
+  rightTab: "preview",
+  lightboxPath: null,
+  renameTarget: null,
+  paletteOpen: false,
+  virtualFolders: {},
+  virtualFilter: null,
+  tabs: [],
+  activeTabId: "",
+  thumbEpoch: 0,
+
+  nextId: (prefix) => uid(prefix),
+
+  async init() {
+    const api = await getApi();
+    set({ api, settings: { ...DEFAULT_SETTINGS } });
+    try {
+      const boot = await api.bootstrap();
+      const settings = { ...DEFAULT_SETTINGS, ...boot.settings };
+      const homeView: ViewState = { kind: "folder", path: boot.home, label: basename(boot.home) || boot.home };
+      const firstTab = makeTab(homeView, { viewMode: settings.viewMode, thumbSize: settings.thumbSize });
+      set({
+        boot,
+        api,
+        ready: true,
+        settings,
+        workspaces: boot.workspaces,
+        smartViews: boot.smartViews,
+        providers: boot.providers,
+        presets: boot.presets,
+        tagCloud: boot.tags,
+        operations: boot.operations,
+        view: homeView,
+        tabs: [firstTab],
+        activeTabId: firstTab.id,
+        chat: [
+          {
+            id: uid("msg"),
+            role: "assistant",
+            content:
+              "こんにちは。ファイル整理・検索・解析をお手伝いします。\n\n例:\n・「このフォルダには何が入ってる？」\n・「1GB以上の動画を見せて」\n・「このフォルダを整理して」\n\nAIを設定していない場合は、設定 → AI から Lemonade / Ollama / LM Studio / OpenAI互換API を追加してください。ファイル閲覧はAIなしでも全て使えます。",
+          },
+        ],
+      });
+      document.documentElement.dataset.theme = settings.theme;
+      await get().navigate(get().view, { push: true });
+      if (!settings.onboarded) set({ modal: "onboarding" });
+    } catch (err) {
+      set({ ready: true, listing: { ...emptyListing, error: (err as Error).message } });
+    }
+  },
+
+  async navigate(view, opts = { push: true }) {
+    const { history, historyIndex, settings, api } = get();
+    if (!api) return;
+    const nextHistory = opts.push
+      ? [...history.slice(0, historyIndex + 1), view].slice(-60)
+      : history.length
+        ? history
+        : [view];
+    set({
+      view,
+      history: nextHistory,
+      historyIndex: opts.push ? nextHistory.length - 1 : Math.max(0, historyIndex),
+      selection: [],
+      lastClicked: null,
+      listing: { ...emptyListing, loading: true },
+    });
+    try {
+      const res = await fetchView(get(), api, view, 0, settings);
+      set({
+        listing: { entries: res.entries, total: res.total, hasMore: res.hasMore, loading: false, error: null },
+      });
+      set((s) => ({ tabs: commitTabs(s, true) }));
+      void get().refreshTags(res.entries.map((e) => e.path));
+    } catch (err) {
+      set({ listing: { ...emptyListing, loading: false, error: (err as Error).message } });
+      set((s) => ({ tabs: commitTabs(s, true) }));
+    }
+  },
+
+  openFolder(path) {
+    return get().navigate({ kind: "folder", path, label: basename(path) || path });
+  },
+
+  async openWorkspace(id) {
+    const ws = get().workspaces.find((w) => w.id === id);
+    if (!ws) return;
+    if (!ws.roots.length) {
+      get().toast(`「${ws.name}」にフォルダが登録されていません。編集からフォルダを追加してください。`, "info");
+      return;
+    }
+    if (ws.roots.length === 1) return get().openFolder(ws.roots[0]);
+    return get().navigate({ kind: "workspace", id, roots: ws.roots, label: `${ws.icon} ${ws.name}` });
+  },
+
+  async openSmartView(id) {
+    const sv = get().smartViews.find((s) => s.id === id);
+    if (!sv) return;
+    return get().navigate({ kind: "smart", id, query: sv.query, label: `${sv.icon} ${sv.name}` });
+  },
+
+  openTag(tag) {
+    return get().navigate({
+      kind: "tag",
+      tag,
+      query: { tags: [tag], orderBy: "mtime" },
+      label: `🏷 #${tag}`,
+    });
+  },
+
+  openQuery(query, label) {
+    return get().navigate({ kind: "search", query, label });
+  },
+
+  async openPaths(paths, label, query) {
+    return get().navigate({ kind: "search", paths, query, label });
+  },
+
+  async back() {
+    const { historyIndex, history } = get();
+    if (historyIndex <= 0) return;
+    const idx = historyIndex - 1;
+    set({ historyIndex: idx });
+    await get().navigate(history[idx], { push: false });
+    set({ historyIndex: idx });
+  },
+
+  async forward() {
+    const { historyIndex, history } = get();
+    if (historyIndex >= history.length - 1) return;
+    const idx = historyIndex + 1;
+    set({ historyIndex: idx });
+    await get().navigate(history[idx], { push: false });
+    set({ historyIndex: idx });
+  },
+
+  async up() {
+    const { view, api } = get();
+    if (view.kind === "folder" && view.path && api) {
+      const parent = dirname(view.path);
+      if (parent && parent !== view.path) return get().openFolder(parent);
+    }
+    const home = get().boot?.home;
+    if (home) return get().openFolder(home);
+  },
+
+  async reload() {
+    const { view, settings, api } = get();
+    if (!api) return;
+    const offset = get().listing.entries.length;
+    try {
+      // Skip the main-process name/stat caches so edits and fresh thumbnails show up now.
+      await api.clearFsCache();
+    } catch {
+      /* older main process without the channel */
+    }
+    try {
+      const res = await fetchView(get(), api, view, 0, settings);
+      set({ listing: { entries: res.entries, total: res.total, hasMore: res.hasMore, loading: false, error: null } });
+      // New epoch: every thumbnail re-reads its file, so edits show up immediately.
+      set({ thumbEpoch: Date.now() });
+      void get().refreshTags(res.entries.slice(0, offset || 400).map((e) => e.path));
+    } catch (err) {
+      set({ listing: { ...get().listing, error: (err as Error).message, loading: false } });
+    }
+  },
+
+  async loadMore() {
+    const { listing, view, settings, api } = get();
+    if (!api || listing.loading || !listing.hasMore) return;
+    const offset = listing.entries.length;
+    set({ listing: { ...listing, loading: true } });
+    try {
+      const res = await fetchView(get(), api, view, offset, settings);
+      const seen = new Set(listing.entries.map((e) => e.path));
+      const merged = [...listing.entries, ...res.entries.filter((e) => !seen.has(e.path))];
+      set({ listing: { entries: merged, total: res.total, hasMore: res.hasMore, loading: false, error: null } });
+      void get().refreshTags(res.entries.map((e) => e.path));
+    } catch (err) {
+      set({ listing: { ...get().listing, loading: false, error: (err as Error).message } });
+    }
+  },
+
+  async sortBy(sort) {
+    const { settings } = get();
+    const order = settings.sort === sort && settings.order === "asc" ? "desc" : "asc";
+    await get().patchSettings({ sort, order });
+    const { api, view } = get();
+    if (!api) return;
+    set({ listing: { ...get().listing, loading: true } });
+    try {
+      const res = await fetchView(get(), api, view, 0, get().settings);
+      set({ listing: { entries: res.entries, total: res.total, hasMore: res.hasMore, loading: false, error: null } });
+    } catch (err) {
+      set({ listing: { ...get().listing, loading: false, error: (err as Error).message } });
+    }
+  },
+
+  select(path, mode = {}) {
+    const { selection, listing, lastClicked } = get();
+    if (mode.shift && lastClicked) {
+      const paths = listing.entries.map((e) => e.path);
+      const a = paths.indexOf(lastClicked);
+      const b = paths.indexOf(path);
+      if (a >= 0 && b >= 0) {
+        const [start, end] = a < b ? [a, b] : [b, a];
+        set({ selection: paths.slice(start, end + 1) });
+        return;
+      }
+    }
+    if (mode.ctrl) {
+      set({
+        selection: selection.includes(path) ? selection.filter((p) => p !== path) : [...selection, path],
+        lastClicked: path,
+      });
+      return;
+    }
+    set({ selection: [path], lastClicked: path });
+  },
+
+  async togglePin(path) {
+    const list = get().settings.pinnedPaths || [];
+    const pinned = list.includes(path);
+    await get().patchSettings({ pinnedPaths: pinned ? list.filter((p) => p !== path) : [...list, path] });
+    get().toast(pinned ? "ピン留めを解除しました" : "ピン留めしました", "success");
+  },
+
+  async copyPath(text) {
+    if (!text) return;
+    const api = get().api;
+    try {
+      const ok = api ? await api.copyText(text) : false;
+      get().toast(ok ? "パスをコピーしました" : "パスをコピーできませんでした", ok ? "success" : "error");
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async openPinned(path) {
+    const api = get().api;
+    let isDir = false;
+    if (api) {
+      try {
+        const [meta] = await api.stat([path]);
+        isDir = Boolean(meta?.isDir);
+      } catch {
+        // A pin whose target is gone falls through to revealing the parent folder.
+        isDir = false;
+      }
+    }
+    // A pinned folder opens its contents (like a sidebar shortcut), a pinned file
+    // still opens its folder with the file selected.
+    if (isDir) return get().openFolder(path);
+    await get().openFolder(dirname(path));
+    get().select(path);
+    requestAnimationFrame(() => {
+      document.querySelector(`[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "nearest" });
+    });
+  },
+
+  selectAll() {
+    set({ selection: get().listing.entries.map((e) => e.path) });
+  },
+
+  clearSelection() {
+    set({ selection: [], lastClicked: null });
+  },
+
+  setLastClicked(path) {
+    set({ lastClicked: path });
+  },
+
+  async patchSettings(patch) {
+    const next = { ...get().settings, ...patch };
+    set({ settings: next });
+    // View mode / thumbnail size belong to the active tab as well as to the defaults.
+    if (patch.viewMode !== undefined || patch.thumbSize !== undefined) {
+      const tabId = get().activeTabId;
+      set((s) => ({
+        tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, viewMode: next.viewMode, thumbSize: next.thumbSize } : t)),
+      }));
+    }
+    if (patch.theme) document.documentElement.dataset.theme = patch.theme;
+    const api = get().api;
+    if (api && isDesktop) {
+      try {
+        await api.saveSettings(patch);
+      } catch (err) {
+        get().toast(`設定の保存に失敗しました: ${(err as Error).message}`, "error");
+      }
+    }
+  },
+
+  toggleTheme() {
+    return get().patchSettings({ theme: get().settings.theme === "dark" ? "light" : "dark" });
+  },
+
+  toast(text, kind = "info") {
+    const id = uid("toast");
+    set({ toasts: [...get().toasts, { id, kind, text }].slice(-4) });
+    setTimeout(() => get().dismissToast(id), kind === "error" ? 8000 : 4000);
+  },
+
+  dismissToast(id) {
+    set({ toasts: get().toasts.filter((t) => t.id !== id) });
+  },
+
+  setModal(modal) {
+    set({ modal, editingWorkspace: null });
+  },
+
+  setRightTab(tab) {
+    set({ rightTab: tab });
+  },
+
+  setLightbox(path) {
+    set({ lightboxPath: path });
+  },
+
+  setRenameTarget(path) {
+    set({ renameTarget: path });
+  },
+
+  async refreshTags(paths) {
+    const api = get().api;
+    if (!api) return;
+    const target = paths?.length ? paths : get().listing.entries.slice(0, 600).map((e) => e.path);
+    if (!target.length) return;
+    try {
+      const chunk = target.slice(0, 600);
+      const map = await api.tagsFor(chunk);
+      set({ tags: { ...get().tags, ...map } });
+    } catch {
+      /* tags are optional */
+    }
+  },
+
+  async addTag(tag, paths) {
+    const api = get().api;
+    if (!api) return;
+    const target = paths?.length ? paths : get().selection.length ? get().selection : [];
+    if (!target.length) return;
+    try {
+      const map = await api.setTag(target, tag, "user");
+      set({ tags: { ...get().tags, ...map } });
+      void get().refreshTagCloud();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async removeTag(tag, path) {
+    const api = get().api;
+    if (!api) return;
+    const existing = get().tags[path]?.find((t) => t.tag === tag);
+    try {
+      const map = await api.removeTag([path], tag, existing?.source || "user");
+      set({ tags: { ...get().tags, ...map } });
+      void get().refreshTagCloud();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async refreshTagCloud() {
+    const api = get().api;
+    if (!api) return;
+    try {
+      set({ tagCloud: await api.listTags() });
+    } catch {
+      /* ignore */
+    }
+  },
+
+  async refreshProviders() {
+    const api = get().api;
+    if (!api) return;
+    try {
+      set({ providers: await api.providers() });
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async refreshOperations() {
+    const api = get().api;
+    if (!api) return;
+    try {
+      set({ operations: await api.operations() });
+    } catch {
+      /* ignore */
+    }
+  },
+
+  async createFolder() {
+    const { api, view } = get();
+    if (!api || !view.path) return;
+    const name = window.prompt("新しいフォルダの名前", "新しいフォルダ");
+    if (!name) return;
+    try {
+      await api.mkdir(view.path, name);
+      get().toast(`フォルダを作成しました: ${name}`, "success");
+      await get().reload();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async renamePath(path, newName) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      await api.rename(path, newName);
+      get().toast("名前を変更しました", "success");
+      await get().reload();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async deleteSelection() {
+    const { api, selection, listing } = get();
+    if (!api || !selection.length) return;
+    const names = listing.entries.filter((e) => selection.includes(e.path)).map((e) => e.name);
+    const ok = window.confirm(
+      `${selection.length}件をゴミ箱へ移動しますか？\n\n${names.slice(0, 8).join("\n")}${names.length > 8 ? `\n…他${names.length - 8}件` : ""}\n\nゴミ箱から復元できます。`,
+    );
+    if (!ok) return;
+    try {
+      const results = await api.trash(selection);
+      const failed = results.filter((r) => !r.ok);
+      if (!failed.length) {
+        get().toast(`${results.length}件をゴミ箱へ移動しました`, "success");
+      } else {
+        if (results.length > failed.length) {
+          get().toast(`${results.length - failed.length}件をゴミ箱へ移動しました`, "success");
+        }
+        // Network drives / NAS have no Recycle Bin: offer a permanent delete explicitly.
+        const retry = window.confirm(
+          `${failed.length}件はゴミ箱へ移動できませんでした（ネットワークドライブなど、ゴミ箱が使えない場所です）。\n\n` +
+            `完全に削除しますか？この操作は元に戻せません。\n\n` +
+            failed.slice(0, 8).map((f) => basename(f.path)).join("\n") +
+            (failed.length > 8 ? `\n…他${failed.length - 8}件` : ""),
+        );
+        if (retry) {
+          const deleted = await api.deletePaths(failed.map((f) => f.path));
+          const deletedOk = deleted.filter((d) => d.ok).length;
+          get().toast(`${deletedOk}件を完全に削除しました`, deletedOk === deleted.length ? "success" : "error");
+          const deleteFail = deleted.find((d) => !d.ok);
+          if (deleteFail) get().toast(deleteFail.error || "削除できませんでした", "error");
+        } else if (failed[0]?.error) {
+          get().toast(failed[0].error, "error");
+        }
+      }
+      set({ selection: [] });
+      if (get().view.kind === "duplicates") await get().findDuplicates();
+      else await get().reload();
+      void get().refreshOperations();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  copySelection(cut = false) {
+    const { selection } = get();
+    if (!selection.length) return;
+    set({ clipboard: { paths: [...selection], cut } });
+    get().toast(`${selection.length}件を${cut ? "切り取り" : "コピー"}しました`, "info");
+  },
+
+  async paste(destDir) {
+    const clip = get().clipboard;
+    const api = get().api;
+    if (!api || !clip.paths.length) return;
+    const target = destDir.replace(/[\\/]+$/, "");
+    if (!clip.cut) {
+      // Copy keeps the clipboard alive, exactly like Explorer.
+      await get().movePaths(clip.paths, target, "copy");
+      return;
+    }
+    const movable = clip.paths.filter((p) => dirname(p).toLowerCase() !== target.toLowerCase());
+    if (!movable.length) {
+      get().toast("同じフォルダには移動できません", "info");
+      return;
+    }
+    const results = await get().movePaths(movable, target, "move");
+    const moved = new Set(
+      results.filter((r) => r.ok && r.dest && r.dest !== r.src).map((r) => r.src),
+    );
+    const left = clip.paths.filter((p) => !moved.has(p));
+    // Keep whatever could not be moved so a failed cut/paste can be retried.
+    set({ clipboard: left.length ? { paths: left, cut: true } : { paths: [], cut: false } });
+  },
+
+  async movePaths(paths, destDir, mode) {
+    const api = get().api;
+    if (!api) return [];
+    try {
+      const results = await api.transfer(paths, destDir, mode);
+      const done = results.filter((r) => r.ok && r.dest && r.dest !== r.src);
+      const failed = results.filter((r) => !r.ok);
+      if (done.length) {
+        get().toast(
+          `${done.length}件を${mode === "move" ? "移動" : "コピー"}しました`,
+          failed.length ? "error" : "success",
+        );
+      }
+      if (failed.length) get().toast(failed[0].error || "一部失敗しました", "error");
+      await get().reload();
+      // Show what just arrived so a paste is visibly confirmed.
+      const current = get().view.path;
+      if (current && done.length && current.toLowerCase() === destDir.toLowerCase()) {
+        const dests = done.map((r) => r.dest as string);
+        set({ selection: dests, lastClicked: dests[dests.length - 1] });
+      }
+      void get().refreshOperations();
+      return results;
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+      return paths.map((src) => ({ ok: false, src }));
+    }
+  },
+
+  async saveWorkspace(ws) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      const workspaces = await api.saveWorkspace(ws);
+      set({ workspaces, editingWorkspace: null, modal: null });
+      get().toast(`ワークスペース「${ws.name}」を保存しました`, "success");
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async deleteWorkspace(id) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      const workspaces = await api.deleteWorkspace(id);
+      set({ workspaces, editingWorkspace: null, modal: null });
+      if (get().view.kind === "workspace" && get().view.id === id) {
+        const home = get().boot?.home;
+        if (home) await get().openFolder(home);
+      }
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async moveWorkspace(id, direction) {
+    const api = get().api;
+    const list = get().workspaces;
+    const from = list.findIndex((w) => w.id === id);
+    const to = from + direction;
+    if (!api || from < 0 || to < 0 || to >= list.length) return;
+    const next = [...list];
+    [next[from], next[to]] = [next[to], next[from]];
+    set({ workspaces: next });
+    try {
+      const saved = await api.reorderWorkspaces(next.map((w) => w.id));
+      set({ workspaces: saved });
+    } catch (err) {
+      set({ workspaces: list });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async movePin(path, direction) {
+    const list = [...(get().settings.pinnedPaths || [])];
+    const from = list.indexOf(path);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    [list[from], list[to]] = [list[to], list[from]];
+    await get().patchSettings({ pinnedPaths: list });
+  },
+
+  async saveSmartView(view) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      const smartViews = await api.saveSmartView(view);
+      set({ smartViews, modal: null });
+      get().toast(`スマートビュー「${view.name}」を保存しました`, "success");
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async scanIndex() {
+    const api = get().api;
+    if (!api) return;
+    get().toast("インデックス作成を開始しました（バックグラウンドで実行されます）", "info");
+    set({ scanProgress: { indexed: 0 } });
+    try {
+      await api.scan();
+      const stats = await api.indexStats();
+      const boot = get().boot;
+      set({
+        tagCloud: stats.tags,
+        scanProgress: null,
+        boot: boot ? { ...boot, scanStates: stats.scanStates as BootstrapData["scanStates"] } : boot,
+      });
+      get().toast("インデックス作成が完了しました", "success");
+    } catch (err) {
+      set({ scanProgress: null });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async undoOperation(id) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      await api.undo(id);
+      get().toast("操作を元に戻しました", "success");
+      await get().refreshOperations();
+      await get().reload();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async redoOperation(id) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      await api.redo(id);
+      get().toast("操作をやり直しました", "success");
+      await get().refreshOperations();
+      await get().reload();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async findDuplicates() {
+    const api = get().api;
+    if (!api) return;
+    const alreadyOpen = get().view.kind === "duplicates";
+    set({ duplicateBusy: true });
+    get().toast("重複ファイルを検出しています…", "info");
+    try {
+      const roots = get().view.roots || get().settings.allowedRoots;
+      const groups = await api.findDuplicates(roots, 1024);
+      set({ duplicateGroups: groups, duplicateBusy: false, modal: null });
+      if (!groups.length) {
+        // Deleting the last duplicates should leave an empty result view, not stale rows.
+        if (get().view.kind === "duplicates") {
+          set({ listing: { ...emptyListing }, selection: [], lastClicked: null });
+        }
+        get().toast("重複ファイルは見つかりませんでした", "info");
+        return;
+      }
+      // Show every copy in the main area (multi-select + Delete works there).
+      await get().navigate(
+        { kind: "duplicates", label: `🧬 重複ファイル（${groups.length}組）` },
+        { push: !alreadyOpen },
+      );
+      get().toast(`${groups.length}組の重複を検出しました`, "success");
+    } catch (err) {
+      set({ duplicateBusy: false, duplicateGroups: [] });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async sendChat(text) {
+    const api = get().api;
+    if (!api) return;
+    const { view, listing, selection, providers } = get();
+    const provider = providers.find((p) => p.id === get().settings.providerOrder[0]) || providers[0];
+    const userMsg: ChatMessage = { id: uid("msg"), role: "user", content: text };
+    const pendingId = uid("msg");
+    set({
+      chat: [...get().chat, userMsg, { id: pendingId, role: "assistant", content: "", pending: true }],
+      chatBusy: true,
+      rightTab: "chat",
+    });
+    try {
+      const kindCounts: Record<string, number> = {};
+      for (const e of listing.entries) kindCounts[e.kind] = (kindCounts[e.kind] || 0) + 1;
+      const history = get()
+        .chat.filter((m) => !m.pending && !m.error)
+        .slice(-12)
+        .map((m) => ({ role: m.role, content: m.content }));
+      // Everything sent over IPC must be structured-cloneable: functions here made
+      // every chat request fail with "An object could not be cloned."
+      const res = await api.chat({
+        messages: [...history, { role: "user", content: text }],
+        providerId: provider?.id,
+        context: {
+          viewLabel: view.label,
+          path: view.path,
+          roots: view.roots || (view.path ? [view.path] : []),
+          total: listing.total,
+          kindCounts,
+          selection,
+          allowedRoots: get().settings.allowedRoots,
+        },
+      });
+      const actions = res.actions?.length ? res.actions : undefined;
+      set({
+        chatBusy: false,
+        chat: get().chat.map((m) =>
+          m.id === pendingId
+            ? {
+                ...m,
+                pending: false,
+                content: res.text,
+                trace: res.trace,
+                files: res.files,
+                actions,
+                actionState: actions ? "pending" : undefined,
+              }
+            : m,
+        ),
+      });
+    } catch (err) {
+      set({
+        chatBusy: false,
+        chat: get().chat.map((m) =>
+          m.id === pendingId ? { ...m, pending: false, error: true, content: (err as Error).message } : m,
+        ),
+      });
+    }
+  },
+
+  async executeChatActions(messageId) {
+    const api = get().api;
+    const msg = get().chat.find((m) => m.id === messageId);
+    if (!api || !msg?.actions?.length || msg.actionState === "running") return;
+    const operations: OrganizeOperation[] = msg.actions.map((a) => ({
+      type: a.type,
+      source: a.source,
+      destination: a.destination,
+      reason: a.reason,
+    }));
+    const root = get().view.path || (operations[0]?.source ? dirname(operations[0].source) : "");
+    const patch = (next: Partial<ChatMessage>) =>
+      set({ chat: get().chat.map((m) => (m.id === messageId ? { ...m, ...next } : m)) });
+    patch({ actionState: "running", actionError: undefined });
+    try {
+      const res = await api.executeOrganize({ root, operations, title: "AI操作" });
+      patch({ actionState: "done", operationId: res.entryId });
+      const permanent = await offerPermanentDelete(res.results);
+      const okCount = res.okCount + permanent;
+      const failCount = res.failCount - permanent;
+      get().toast(
+        `AIの操作を実行しました: ${okCount}件成功${failCount ? ` / ${failCount}件失敗` : ""}`,
+        failCount ? "error" : "success",
+      );
+      const failed = res.results.filter((r) => !r.ok && !(r.noTrash && permanent));
+      if (failed.length) get().toast(failed[0].error || "一部の操作に失敗しました", "error");
+      await get().reload();
+      await get().refreshOperations();
+      await get().refreshTagCloud();
+    } catch (err) {
+      patch({ actionState: "pending", actionError: (err as Error).message });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  dismissChatActions(messageId) {
+    set({
+      chat: get().chat.map((m) => (m.id === messageId ? { ...m, actionState: "dismissed" } : m)),
+    });
+  },
+
+  async undoChatAction(messageId) {
+    const api = get().api;
+    const msg = get().chat.find((m) => m.id === messageId);
+    if (!api || !msg?.operationId) return;
+    try {
+      await api.undo(msg.operationId);
+      set({ chat: get().chat.map((m) => (m.id === messageId ? { ...m, actionUndone: true } : m)) });
+      get().toast("操作を元の状態に戻しました", "success");
+      await get().reload();
+      await get().refreshOperations();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  clearChat() {
+    set({ chat: [] });
+  },
+
+  async analyzeFiles(paths) {
+    const api = get().api;
+    if (!api) return;
+    const target = paths?.length ? paths : get().selection.length ? get().selection : [];
+    if (!target.length) {
+      get().toast("解析するファイルを選択してください（Ctrl+Shift+A）", "info");
+      return;
+    }
+    const provider = get().providers.find((p) => p.id === get().settings.providerOrder[0]) || get().providers[0];
+    const entries = target
+      .map((p) => get().listing.entries.find((e) => e.path === p))
+      .filter((e): e is FileEntry => Boolean(e) && e?.isDir === false)
+      .slice(0, 24);
+    if (!entries.length) {
+      get().toast("解析対象のファイルがありません", "info");
+      return;
+    }
+    set({ aiAnalyzing: `解析中… 0/${entries.length}`, aiProgress: { total: entries.length, index: 0 } });
+    try {
+      const files = [];
+      for (const e of entries) {
+        const payload: { path: string; name: string; size: number; mtime: number; frames?: string[] } = {
+          path: e.path, name: e.name, size: e.size, mtime: e.mtime,
+        };
+        if (e.kind === "video" && isDesktop) {
+          try {
+            payload.frames = await captureFrames(api.fileUrl(e.path), 2);
+          } catch {
+            /* frame capture is best-effort */
+          }
+        }
+        files.push(payload);
+      }
+      const res = await api.analyze({ files, providerId: provider?.id });
+      const ok = res.results.filter((r) => r.ok).length;
+      const failed = res.results.filter((r) => !r.ok);
+      set({ aiAnalyzing: null, aiProgress: null, tagCloud: res.tags });
+      get().toast(`AI解析が完了しました（${ok}件）`, failed.length ? "error" : "success");
+      if (failed.length) get().toast(failed[0].error || "一部の解析に失敗しました", "error");
+      await get().refreshTags(target);
+    } catch (err) {
+      set({ aiAnalyzing: null, aiProgress: null });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async proposeOrganization(instruction) {
+    const api = get().api;
+    if (!api) return;
+    const { view, selection, listing } = get();
+    const root = view.path || view.roots?.[0];
+    if (!root) {
+      get().toast("整理したいフォルダを開いてから実行してください", "info");
+      return;
+    }
+    const provider = get().providers.find((p) => p.id === get().settings.providerOrder[0]) || get().providers[0];
+    set({ proposalBusy: true, rightTab: "chat" });
+    const notice = provider && !provider.local
+      ? `⚠ オンラインAI（${provider.name}）にファイル名とメタデータを送信します。`
+      : "";
+    get().toast(`整理案を作成しています… ${notice}`, "info");
+    try {
+      const proposal = await api.propose({
+        root,
+        instruction: instruction || "このフォルダを用途・プロジェクト・種類ごとに整理してください。",
+        providerId: provider?.id,
+        paths: selection.length && listing.entries.length ? selection : undefined,
+      });
+      set({ proposal, proposalBusy: false });
+      get().toast(
+        `整理案を作成しました（操作 ${proposal.operations.length}件 / 未分類 ${proposal.unclassified.length}件）`,
+        "success",
+      );
+    } catch (err) {
+      set({ proposalBusy: false });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async executeProposal(operations) {
+    const api = get().api;
+    if (!api) return;
+    const proposal = get().proposal;
+    if (!proposal || !operations.length) {
+      get().toast("実行する操作を選択してください", "info");
+      return;
+    }
+    try {
+      const res = await api.executeOrganize({ root: proposal.root, operations });
+      set({ proposal: null });
+      const permanent = await offerPermanentDelete(res.results);
+      const okCount = res.okCount + permanent;
+      const failCount = res.failCount - permanent;
+      get().toast(`実行完了: ${okCount}件成功${failCount ? ` / ${failCount}件失敗` : ""}`, failCount ? "error" : "success");
+      const failed = res.results.filter((r) => !r.ok && !(r.noTrash && permanent));
+      if (failed.length) get().toast(failed[0].error || "一部の操作に失敗しました", "error");
+      await get().reload();
+      await get().refreshOperations();
+      await get().refreshTagCloud();
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  dismissProposal() {
+    set({ proposal: null });
+  },
+
+  async addProvider(presetId) {
+    const preset = get().presets.find((p) => p.id === presetId);
+    const id = presetId === "custom" ? uid("prov") : presetId;
+    if (get().providers.some((p) => p.id === id)) {
+      get().toast("そのプロバイダーは既に追加されています", "info");
+      return;
+    }
+    const config: ProviderConfig = {
+      id,
+      presetId,
+      name: preset?.label || presetId,
+      endpoint: preset?.endpoint || "",
+      model: "",
+      temperature: 0.2,
+      maxTokens: 2048,
+      local: Boolean(preset?.local),
+      requiresKey: Boolean(preset?.requiresKey),
+      hasKey: false,
+      capabilities: { text: true, vision: false, audio: false, json: true, tools: true },
+    };
+    set({
+      providers: [...get().providers, config],
+      settings: { ...get().settings, providerOrder: [...get().settings.providerOrder, id] },
+      modal: "settings",
+    });
+  },
+
+  async newTab(view) {
+    const s = get();
+    const target: ViewState = view ?? { kind: "folder", label: "ホーム", path: s.boot?.home || "" };
+    const tab = makeTab(target, { viewMode: s.settings.viewMode, thumbSize: s.settings.thumbSize });
+    // Load the tab without carrying the previous tab's history over.
+    set({
+      tabs: [...commitTabs(s), tab],
+      activeTabId: tab.id,
+      view: tab.view,
+      history: tab.history,
+      historyIndex: tab.historyIndex,
+      listing: { ...emptyListing, loading: true },
+      selection: [],
+      lastClicked: null,
+    });
+    await get().navigate(target, { push: false });
+  },
+
+  async closeTab(id) {
+    const s = get();
+    if (s.tabs.length <= 1) {
+      get().toast("最後のタブは閉じられません", "info");
+      return;
+    }
+    const idx = s.tabs.findIndex((t) => t.id === id);
+    if (idx < 0) return;
+    const tabs = commitTabs(s);
+    const remaining = tabs.filter((t) => t.id !== id);
+    if (id !== s.activeTabId) {
+      set({ tabs: remaining });
+      return;
+    }
+    const next = remaining[Math.min(idx, remaining.length - 1)];
+    set({
+      tabs: remaining,
+      activeTabId: next.id,
+      view: next.view,
+      history: next.history,
+      historyIndex: next.historyIndex,
+      listing: next.loaded ? next.listing : { ...emptyListing, loading: true },
+      selection: next.selection,
+      lastClicked: next.lastClicked,
+      settings: { ...s.settings, viewMode: next.viewMode, thumbSize: next.thumbSize },
+    });
+    if (!next.loaded) await get().navigate(next.view, { push: false });
+  },
+
+  switchTab(id) {
+    const s = get();
+    if (id === s.activeTabId) return;
+    const tabs = commitTabs(s);
+    const next = tabs.find((t) => t.id === id);
+    if (!next) return;
+    set({
+      tabs,
+      activeTabId: id,
+      view: next.view,
+      history: next.history,
+      historyIndex: next.historyIndex,
+      listing: next.loaded ? next.listing : { ...emptyListing, loading: true },
+      selection: next.selection,
+      lastClicked: next.lastClicked,
+      settings: { ...s.settings, viewMode: next.viewMode, thumbSize: next.thumbSize },
+    });
+    if (!next.loaded) void get().navigate(next.view, { push: false });
+  },
+}));
+
