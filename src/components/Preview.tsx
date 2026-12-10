@@ -50,6 +50,43 @@ function ImagePreview({ entry }: { entry: FileEntry }) {
   );
 }
 
+// Windows Shell thumbnails cover the layered design formats Chromium cannot
+// decode (.ai, .psd, .clip, ...): Illustrator and Clip Studio register a
+// thumbnail provider, so the preview comes from the same source as Explorer.
+const SHELL_IMAGE_EXT = new Set(["ai", "psd", "psb", "clip", "kra", "xcf", "exr", "hdr"]);
+
+function ShellImagePreview({ entry }: { entry: FileEntry }) {
+  const api = useStudio((s) => s.api)!;
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setUrl(null);
+    setError(null);
+    api
+      .thumb(entry.path, { mtime: entry.mtime, size: entry.size, px: 1400 })
+      .then((res) => {
+        if (alive) setUrl(api.fileUrl(res.path));
+      })
+      .catch(() => {
+        if (alive) {
+          setError("プレビューを取得できませんでした。該当アプリのWindowsサムネイルが必要です。");
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api, entry.path, entry.mtime, entry.size]);
+
+  return (
+    <div className="media-box image">
+      {url ? <img src={url} alt={entry.name} /> : <div className="media-error">{error ?? "プレビューを準備中…"}</div>}
+      {url ? <div className="media-hint">.{entry.ext.toUpperCase()} · Windowsのサムネイルから生成</div> : null}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ video
 function VideoPreview({ entry }: { entry: FileEntry }) {
   const api = useStudio((s) => s.api)!;
@@ -556,11 +593,50 @@ export function PreviewPanel() {
   const [insight, setInsight] = useState<{ summary: string; model: string; confidence: number | null } | null>(null);
   const [tagDraft, setTagDraft] = useState("");
   const [pdfFull, setPdfFull] = useState(false);
+  // Chromium's built-in PDF viewer cannot read files through the custom appfile://
+  // protocol (it only renders its placeholder CSS), so fetch the bytes and hand
+  // the viewer a blob: URL instead.
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const entry: FileEntry | null = useMemo(() => {
     const path = selection[selection.length - 1];
     return path ? listing.entries.find((e) => e.path === path) || null : null;
   }, [selection, listing.entries]);
+
+  useEffect(() => {
+    if (!api || entry?.ext !== "pdf") {
+      setPdfUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setPdfError(null);
+      return;
+    }
+    let alive = true;
+    let objectUrl: string | null = null;
+    setPdfError(null);
+    setPdfUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    (async () => {
+      try {
+        const res = await fetch(api.fileUrl(entry.path));
+        if (!res.ok) throw new Error("PDFを読み込めませんでした");
+        const blob = await res.blob();
+        if (!alive) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPdfUrl(objectUrl);
+      } catch (err) {
+        if (alive) setPdfError((err as Error).message);
+      }
+    })();
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [api, entry?.path, entry?.ext]);
 
   useEffect(() => {
     if (!api || !entry || entry.isDir) {
@@ -646,14 +722,22 @@ export function PreviewPanel() {
       </div>
 
       <div className="preview-body">
-        {entry.kind === "image" ? <ImagePreview entry={entry} /> : null}
+        {entry.kind === "image" ? (
+          SHELL_IMAGE_EXT.has(entry.ext) ? <ShellImagePreview entry={entry} /> : <ImagePreview entry={entry} />
+        ) : null}
         {entry.kind === "video" ? <VideoPreview entry={entry} /> : null}
         {entry.kind === "audio" ? <AudioPreview entry={entry} /> : null}
         {entry.kind === "model3d" ? <ModelPreview entry={entry} /> : null}
         {entry.ext === "pdf" ? (
           isDesktop ? (
             <div className="pdf-wrap">
-              <iframe className="pdf-frame" src={api!.fileUrl(entry.path)} title={entry.name} />
+              {pdfError ? (
+                <div className="media-error">{pdfError}</div>
+              ) : pdfUrl ? (
+                <iframe className="pdf-frame" src={pdfUrl} title={entry.name} />
+              ) : (
+                <div className="media-loading"><span className="spinner" /> PDFを読み込み中…</div>
+              )}
               <button className="pdf-expand" title="全画面で表示" onClick={() => setPdfFull(true)}>
                 <Icon name="fullscreen" size={13} /> 全画面
               </button>
@@ -792,7 +876,7 @@ export function PreviewPanel() {
               </button>
             </div>
           </div>
-          <iframe className="pdf-frame full" src={api!.fileUrl(entry.path)} title={entry.name} />
+          <iframe className="pdf-frame full" src={pdfUrl || undefined} title={entry.name} />
         </div>
       ) : null}
     </div>
@@ -804,7 +888,10 @@ export function ImageLightbox() {
   const path = useStudio((s) => s.lightboxPath);
   const api = useStudio((s) => s.api);
   const entries = useStudio((s) => s.listing.entries);
-  const images = useMemo(() => entries.filter((e) => e.kind === "image"), [entries]);
+  const images = useMemo(
+    () => entries.filter((e) => e.kind === "image" && !SHELL_IMAGE_EXT.has(e.ext)),
+    [entries],
+  );
   const [zoom, setZoom] = useState(1);
   const [rotate, setRotate] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });

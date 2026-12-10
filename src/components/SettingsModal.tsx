@@ -311,7 +311,13 @@ export function SettingsModal() {
                             <option key={m} value={m} />
                           ))}
                         </datalist>
-                        <button className="btn ghost small" onClick={() => void loadModels()} disabled={busy !== null}>
+                        <button
+                          className="btn ghost small"
+                          title="モデル一覧を取得"
+                          aria-label="モデル一覧を取得"
+                          onClick={() => void loadModels()}
+                          disabled={busy !== null}
+                        >
                           {busy === "models" ? <span className="spinner tiny" /> : <Icon name="refresh" size={13} />}
                         </button>
                       </div>
@@ -450,9 +456,39 @@ export function SettingsModal() {
                   <span className="muted small">バージョン</span>
                   <span className="mono">{boot?.version ?? "—"}</span>
                 </div>
-                <button className="btn ghost small" onClick={() => useStudio.getState().setModal("changelog")}>
-                  <Icon name="info" size={13} /> 更新履歴
-                </button>
+                <div className="inline">
+                  <button className="btn ghost small" onClick={() => useStudio.getState().setModal("changelog")}>
+                    <Icon name="info" size={13} /> 更新履歴
+                  </button>
+                  <button
+                    className="btn ghost small"
+                    onClick={async () => {
+                      const api = useStudio.getState().api;
+                      if (!api) return;
+                      try {
+                        const res = await api.checkUpdate();
+                        if (res.status === "dev") useStudio.getState().toast(res.message || "開発モードです", "info");
+                        else if (res.status === "error") useStudio.getState().toast(res.message || "更新チェックに失敗しました", "error");
+                        else useStudio.getState().toast("更新を確認しました", "info");
+                      } catch (err) {
+                        useStudio.getState().toast((err as Error).message, "error");
+                      }
+                    }}
+                  >
+                    <Icon name="refresh" size={13} /> 更新を確認
+                  </button>
+                  <button className="btn ghost small" onClick={() => void useStudio.getState().api?.installUpdate()}>
+                    更新を適用
+                  </button>
+                </div>
+              </div>
+              <div className="inline" style={{ marginTop: 6 }}>
+                <a className="btn ghost small" href="https://x.com/n_ekona" target="_blank" rel="noreferrer">
+                  X: @n_ekona
+                </a>
+                <a className="btn ghost small" href="https://github.com/n-ekona" target="_blank" rel="noreferrer">
+                  GitHub: n-ekona
+                </a>
               </div>
               <label className="field">
                 <span>テーマ</span>
@@ -465,6 +501,68 @@ export function SettingsModal() {
                   <option value="glass">リキッドグラス</option>
                 </select>
               </label>
+              <div className="field glass-tuning">
+                <span>リキッドグラスの調整</span>
+                <label className="field">
+                  <span title="ガラスがにじむ強さを変えます。デスクトップのぼかし半径は Windows が決めます。">
+                    ぼかし（にじみ）: {settings.glassBlur ?? 36}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={80}
+                    step={2}
+                    value={settings.glassBlur ?? 36}
+                    onChange={(e) => void useStudio.getState().patchSettings({ glassBlur: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="field">
+                  <span>明るさ: {settings.glassBrightness ?? 90}%</span>
+                  <input
+                    type="range"
+                    min={60}
+                    max={130}
+                    step={2}
+                    value={settings.glassBrightness ?? 90}
+                    onChange={(e) => void useStudio.getState().patchSettings({ glassBrightness: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="field">
+                  <span title="100% でガラスの膜を消し、デスクトップをそのまま見せます。">
+                    背景の透明度: {settings.glassClear ?? 0}%
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={2}
+                    value={settings.glassClear ?? 0}
+                    onChange={(e) => void useStudio.getState().patchSettings({ glassClear: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="field">
+                  <span>光沢: {settings.glassShine ?? 34}%</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={2}
+                    value={settings.glassShine ?? 34}
+                    onChange={(e) => void useStudio.getState().patchSettings({ glassShine: Number(e.target.value) })}
+                  />
+                </label>
+                <div className="inline">
+                  <button
+                    className="btn ghost small"
+                    onClick={() =>
+                      void useStudio.getState().patchSettings({ glassBlur: 36, glassBrightness: 90, glassShine: 34, glassClear: 0 })
+                    }
+                  >
+                    標準に戻す
+                  </button>
+                  <span className="muted tiny">テーマ「リキッドグラス」で反映されます。</span>
+                </div>
+              </div>
               <label className="field">
                 <span>サムネイルサイズ: {settings.thumbSize}px</span>
                 <input

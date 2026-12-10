@@ -32,6 +32,29 @@ export default function App() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // Windows paints an inactive acrylic window with a flat gray. Mark the focus state so
+  // the glass theme can show a dark scrim instead of that gray.
+  useEffect(() => {
+    const mark = (active: boolean) => {
+      document.documentElement.dataset.window = active ? "active" : "inactive";
+    };
+    // Default to active: a freshly opened window is normally focused, and the blur
+    // event will correct this if it is not. Defaulting to inactive painted the
+    // whole glass backdrop black on launch.
+    mark(true);
+    const onFocus = () => mark(true);
+    const onBlur = () => mark(false);
+    const onVisibility = () => mark(!document.hidden);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
   useEffect(() => {
     void useStudio.getState().init();
   }, []);
@@ -57,6 +80,19 @@ export default function App() {
       .catch(() => {
         /* indexing is best-effort */
       });
+  }, [ready]);
+
+  // ---- auto-update events from the main process
+  useEffect(() => {
+    const api = useStudio.getState().api;
+    if (!api || !isDesktop) return;
+    const off = api.onUpdateStatus((s) => {
+      const store = useStudio.getState();
+      if (s.status === "available") store.toast(`新しいバージョン ${s.version ?? ""} が見つかりました。ダウンロード中…`, "info");
+      else if (s.status === "downloaded") store.toast(`更新 ${s.version ?? ""} のダウンロードが完了しました。再起動で適用されます。`, "success");
+      else if (s.status === "error") store.toast(`更新チェックに失敗しました: ${s.message ?? ""}`, "error");
+    });
+    return () => off();
   }, [ready]);
 
   // ---- progress events from the main process

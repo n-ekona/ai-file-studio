@@ -118,6 +118,13 @@ export async function decodePeaks(url: string, buckets = 900): Promise<{ peaks: 
   const buf = await res.arrayBuffer();
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new Ctx();
+  // A freshly created AudioContext starts suspended until a user gesture in some
+  // Chromium builds; resume it so decodeAudioData can actually run.
+  try {
+    await ctx.resume();
+  } catch {
+    /* resume is best-effort */
+  }
   let audioBuffer: AudioBuffer;
   try {
     audioBuffer = await ctx.decodeAudioData(buf.slice(0));

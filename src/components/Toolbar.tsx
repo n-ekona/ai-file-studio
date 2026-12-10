@@ -212,6 +212,13 @@ export function Toolbar() {
           <Icon name={settings.theme === "dark" ? "sun" : "moon"} size={16} />
         </button>
         <button
+          className={`icon-btn ${settings.theme === "glass" ? "active" : ""}`}
+          title="リキッドグラスのオン/オフ"
+          onClick={() => void useStudio.getState().toggleGlass()}
+        >
+          <Icon name="layers" size={16} />
+        </button>
+        <button
           className={`btn ghost ${rightTab === "chat" ? "active" : ""}`}
           title="AIチャット (Ctrl+Shift+J)"
           onClick={() => {

@@ -830,7 +830,7 @@ function fileToDataUrl(filePath) {
   const ext = path.extname(filePath).slice(1).toLowerCase();
   const mime = mimeOf(filePath);
   if (!mime.startsWith("image/")) return null;
-  if (["psd", "ai", "exr", "hdr", "dng", "cr2", "nef", "arw", "raf"].includes(ext)) return null;
+  if (["psd", "ai", "clip", "exr", "hdr", "dng", "cr2", "nef", "arw", "raf"].includes(ext)) return null;
   try {
     const stat = fs.statSync(filePath);
     if (stat.size > 12 * 1024 * 1024) return null; // keep payloads sane

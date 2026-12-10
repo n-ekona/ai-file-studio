@@ -200,6 +200,21 @@ export function Sidebar() {
               </button>
             </div>
           ))}
+          <button
+            className="side-item muted"
+            onClick={async () => {
+              if (!isDesktop) {
+                useStudio.getState().toast("フォルダ選択はデスクトップ版で利用できます", "info");
+                return;
+              }
+              const api = useStudio.getState().api!;
+              const picked = await api.pickFolder("ピン留めするフォルダを選択", false);
+              if (picked[0]) void useStudio.getState().togglePin(picked[0]);
+            }}
+          >
+            <Icon name="plus" size={14} />
+            <span className="side-label">フォルダを追加…</span>
+          </button>
         </Section>
 
         <Section title="フォルダ / ドライブ" icon="folder">
@@ -213,21 +228,6 @@ export function Sidebar() {
           {drives.map((d) => (
             <DriveRow key={d} drive={d} />
           ))}
-          <button
-            className="side-item muted"
-            onClick={async () => {
-              if (!isDesktop) {
-                useStudio.getState().toast("フォルダ選択はデスクトップ版で利用できます", "info");
-                return;
-              }
-              const api = useStudio.getState().api!;
-              const picked = await api.pickFolder("ピン留めするフォルダを選択", false);
-              if (picked[0]) void useStudio.getState().togglePin(picked[0]);
-            }}
-          >
-            <Icon name="star" size={14} />
-            <span className="side-label">ピン留めにフォルダを追加…</span>
-          </button>
         </Section>
 
         <Section title="スマートビュー" icon="search">

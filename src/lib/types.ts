@@ -175,6 +175,14 @@ export interface DirListing {
 
 export interface AppSettings {
   theme: "dark" | "light" | "glass";
+  /** リキッドグラス: ぼかし（px） */
+  glassBlur: number;
+  /** リキッドグラス: 明るさ（%） */
+  glassBrightness: number;
+  /** リキッドグラス: 光沢（%） */
+  glassShine: number;
+  /** リキッドグラス: 背景の透明度（%）。100 でガラスの膜を消す */
+  glassClear: number;
   thumbSize: number;
   viewMode: "grid" | "list" | "details";
   sort: string;

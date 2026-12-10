@@ -195,7 +195,7 @@ function pathFor(base: string, name: string): string {
 
 function kindOfName(name: string): FileEntry["kind"] {
   const ext = (name.split(".").pop() || "").toLowerCase();
-  if (["png", "jpg", "jpeg", "webp", "gif", "exr", "bmp", "svg", "ai", "psd"].includes(ext)) return "image";
+  if (["png", "jpg", "jpeg", "webp", "gif", "exr", "bmp", "svg", "ai", "psd", "clip", "kra"].includes(ext)) return "image";
   if (["mp4", "mov", "mkv", "webm", "avi"].includes(ext)) return "video";
   if (["wav", "mp3", "flac", "m4a", "ogg"].includes(ext)) return "audio";
   if (["blend", "glb", "gltf", "obj", "fbx", "stl"].includes(ext)) return "model3d";
@@ -287,6 +287,10 @@ export function createMockApi(): StudioApi {
 
   const settings: BootstrapData["settings"] = {
     theme: "dark",
+    glassBlur: 36,
+    glassBrightness: 90,
+    glassShine: 34,
+    glassClear: 0,
     thumbSize: 168,
     viewMode: "grid",
     sort: "name",
@@ -413,6 +417,15 @@ export function createMockApi(): StudioApi {
     },
     async systemStats() {
       return { ramTotal: 32 * 1024 ** 3, ramUsed: 8 * 1024 ** 3, npu: 33.4 };
+    },
+    async checkUpdate() {
+      return { status: "dev", message: "デモモードでは更新チェックは無効です" };
+    },
+    async installUpdate() {
+      return true;
+    },
+    onUpdateStatus() {
+      return () => {};
     },
     onWinState() {
       return () => {};

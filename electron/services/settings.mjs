@@ -52,6 +52,10 @@ function getProviderConfig(db, providerId) {
 
 export const DEFAULT_SETTINGS = {
   theme: "dark",
+  glassBlur: 36,        // liquid glass: backdrop blur radius in px
+  glassBrightness: 90,  // liquid glass: brightness of the blurred desktop (%)
+  glassShine: 34,       // liquid glass: strength of the white specular highlight (%)
+  glassClear: 0,        // liquid glass: background transparency (%); 100 hides the glass veil
   thumbSize: 168,          // px, drives the virtual grid
   viewMode: "grid",        // grid | list | details
   sort: "name",

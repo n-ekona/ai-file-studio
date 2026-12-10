@@ -46,6 +46,9 @@ const api = {
   rotateLanToken: () => call("lan:rotateToken"),
   defaults: () => call("app:defaults"),
   systemStats: () => call("sys:stats"),
+  checkUpdate: () => call("app:checkUpdate"),
+  installUpdate: () => call("app:installUpdate"),
+  onUpdateStatus: (cb) => on("update:status", cb),
 
   winMinimize: () => call("win:minimize"),
   winToggleMaximize: () => call("win:toggleMaximize"),

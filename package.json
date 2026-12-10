@@ -22,6 +22,7 @@
     "build:native": "node scripts/build-native.mjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -86,6 +87,14 @@
           "aifs-core.exe"
         ]
       }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "n-ekona",
+        "repo": "ai-file-studio",
+        "releaseType": "release"
+      }
     ]
   },
   "devDependencies": {
@@ -94,7 +103,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",
-    "electron": "^33.2.0",
+    "electron": "^35.7.5",
     "electron-builder": "^26.18.0",
     "typescript": "^5.7.2",
     "vite": "^5.4.11",

@@ -13,6 +13,12 @@ const folderPreviewCache = new Map<string, { at: number; urls: string[] }>();
 const folderPreviewInflight = new Map<string, Promise<string[]>>();
 const FOLDER_PREVIEW_TTL = 120_000;
 
+/** A global marker while a drag runs, so every tile shows the grabbing cursor. */
+const markDragCursor = (on: boolean) => {
+  if (on) document.body.dataset.dragging = "1";
+  else delete document.body.dataset.dragging;
+};
+
 /** A few thumbnails from inside a folder, so it previews itself without being opened. */
 function useFolderPreview(entry: FileEntry) {
   const api = useStudio((s) => s.api);
@@ -54,7 +60,7 @@ function useFolderPreview(entry: FileEntry) {
 function useThumb(entry: FileEntry) {
   const api = useStudio((s) => s.api);
   const epoch = useStudio((s) => s.thumbEpoch);
-  const px = entry.kind === "image" ? 320 : 256;
+  const px = entry.kind === "image" ? 320 : entry.ext === "pdf" ? 280 : 256;
   // mtime alone is not enough: a file restored from a backup or an archive keeps its old
   // timestamp, so the size and the reload epoch take part in the key as well.
   const key = `${entry.path}|${entry.mtime}|${entry.size}|${px}|${epoch}`;
@@ -62,7 +68,8 @@ function useThumb(entry: FileEntry) {
 
   useEffect(() => {
     if (!api || entry.isDir) return;
-    if (["audio", "code", "document", "archive", "other"].includes(entry.kind)) return;
+    // PDFs are kind "document", but Windows can render their first page.
+    if (["audio", "code", "document", "archive", "other"].includes(entry.kind) && entry.ext !== "pdf") return;
     const hit = thumbCache.get(key);
     if (hit) {
       setUrl(hit);
@@ -135,6 +142,7 @@ function FileCard({
   const [renaming, setRenaming] = useState(renameTarget === entry.path);
   const [draft, setDraft] = useState(entry.name);
   const [dragOver, setDragOver] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const tags = useStudio((s) => s.tags[entry.path]);
   const cut = useStudio((s) => s.clipboard.cut && s.clipboard.paths.includes(entry.path));
   const mediaUrl = api && entry.kind === "video" ? api.fileUrl(entry.path) : null;
@@ -157,7 +165,7 @@ function FileCard({
 
   return (
     <div
-      className={`card ${entry.isDir ? "is-dir" : ""} ${isSelected ? "selected" : ""} ${cut ? "cut" : ""} ${dragOver ? "drop" : ""}`}
+      className={`card ${entry.isDir ? "is-dir" : ""} ${isSelected ? "selected" : ""} ${cut ? "cut" : ""} ${dragOver ? "drop" : ""} ${dragging ? "dragging" : ""}`}
       style={{ ["--thumb" as string]: `${thumbSize}px` }}
       draggable={!renaming}
       onDragStart={(e) => {
@@ -166,6 +174,12 @@ function FileCard({
         if (!state.selection.includes(entry.path)) state.select(entry.path);
         e.dataTransfer.setData("application/x-afs-paths", JSON.stringify(paths));
         e.dataTransfer.effectAllowed = "copyMove";
+        setDragging(true);
+        markDragCursor(true);
+      }}
+      onDragEnd={() => {
+        setDragging(false);
+        markDragCursor(false);
       }}
       onDragOver={(e) => {
         if (!entry.isDir) return;
@@ -577,6 +591,53 @@ export function FileArea() {
     void useStudio.getState().movePaths(paths, dest, "move");
   }, []);
 
+  /** Drag payload and folder drop target for the list / details rows. */
+  const rowDragProps = (entry: FileEntry) => {
+    const drop = entry.isDir
+      ? {
+          onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
+            if (!e.dataTransfer.types.includes("application/x-afs-paths") && !e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+            e.currentTarget.classList.add("drop");
+          },
+          onDragLeave: (e: React.DragEvent<HTMLDivElement>) => e.currentTarget.classList.remove("drop"),
+          onDrop: (e: React.DragEvent<HTMLDivElement>) => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.classList.remove("drop");
+            const raw = e.dataTransfer.getData("application/x-afs-paths");
+            if (raw) {
+              try {
+                handleDropPaths(JSON.parse(raw) as string[], entry.path);
+              } catch {
+                /* ignore malformed drag payload */
+              }
+            } else if (e.dataTransfer.files.length && api) {
+              const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+              if (paths.length) void useStudio.getState().movePaths(paths, entry.path, "copy");
+            }
+          },
+        }
+      : {};
+    return {
+      draggable: true,
+      onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+        const state = useStudio.getState();
+        const paths = state.selection.includes(entry.path) ? state.selection : [entry.path];
+        e.dataTransfer.setData("application/x-afs-paths", JSON.stringify(paths));
+        e.dataTransfer.effectAllowed = "copyMove";
+        e.currentTarget.classList.add("dragging");
+        markDragCursor(true);
+      },
+      onDragEnd: (e: React.DragEvent<HTMLDivElement>) => {
+        e.currentTarget.classList.remove("dragging");
+        markDragCursor(false);
+      },
+      ...drop,
+    };
+  };
+
   const rows = useMemo(() => {
     const out: { index: number; items: FileEntry[] }[] = [];
     for (let r = startRow; r < endRow; r++) {
@@ -690,6 +751,7 @@ export function FileArea() {
                   <div
                     key={entry.path}
                     className={`list-item ${selection.includes(entry.path) ? "selected" : ""} ${clipboard.cut && clipboard.paths.includes(entry.path) ? "cut" : ""}`}
+                    {...rowDragProps(entry)}
                     data-path={entry.path}
                     onClick={(e) => useStudio.getState().select(entry.path, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })}
                     onDoubleClick={() => openEntry(entry)}
@@ -716,6 +778,7 @@ export function FileArea() {
                   <div
                     key={entry.path}
                     className={`details-item ${selection.includes(entry.path) ? "selected" : ""} ${clipboard.cut && clipboard.paths.includes(entry.path) ? "cut" : ""}`}
+                    {...rowDragProps(entry)}
                     data-path={entry.path}
                     onClick={(e) => useStudio.getState().select(entry.path, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })}
                     onDoubleClick={() => openEntry(entry)}

@@ -131,6 +131,9 @@ input[type="text"], input[type="password"], input[type="number"], input:not([typ
   min-width: 0;
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* Chromium's default placeholder is a dark gray: on these panels it was invisible and the
+   fields looked empty. */
+::placeholder { color: var(--muted); opacity: 1; }
 input[type="range"] { accent-color: var(--accent); }
 input[type="color"] { padding: 2px; height: 30px; }
 input[type="checkbox"] { accent-color: var(--accent); }
@@ -291,6 +294,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .crumb:hover { background: var(--elev); color: var(--text); }
 .crumb.active { color: var(--text); font-weight: 600; }
+/* Keep the copy / edit buttons at the end of the path row, never on the path text. */
+.breadcrumbs > .crumb-copy:first-of-type { margin-left: auto; }
 .breadcrumbs.editing { gap: 6px; }
 .path-input {
   flex: 1; min-width: 0; height: 24px; padding: 0 8px;
@@ -300,17 +305,21 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .path-input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
 .toolbar-search {
-  display: flex; align-items: center; gap: 6px;
+  display: flex; align-items: center; gap: 8px;
   background: var(--panel-2); border: 1px solid var(--line);
-  border-radius: var(--radius-sm); padding: 0 6px 0 9px; height: 30px;
+  border-radius: var(--radius-sm); padding: 0 8px 0 10px; height: 30px;
   flex: 1 1 240px; max-width: 420px; color: var(--muted);
+  overflow: hidden;
 }
 .toolbar-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.toolbar-search input { flex: 1; border: 0; background: transparent; padding: 0; height: 26px; }
+.toolbar-search input { flex: 1; border: 0; background: transparent; padding: 0 4px 0 0; height: 26px; min-width: 0; }
 .toolbar-search input:focus { box-shadow: none; }
 .toolbar-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.segmented { display: flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1px; }
-.segmented .icon-btn { width: 26px; height: 24px; }
+/* Each mode button carries its own active fill. No floating indicator is drawn on top
+   of the buttons, so nothing ever looks like two buttons stacked together. */
+.segmented { display: flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1px; gap: 1px; }
+.segmented .icon-btn { width: 26px; height: 24px; background: transparent; border: 0; box-shadow: none; }
+.segmented .icon-btn.active { background: var(--accent-soft); color: var(--accent); }
 .demo-badge {
   font-size: 9.5px; letter-spacing: 0.08em; font-weight: 700;
   padding: 2px 6px; border-radius: 4px; background: rgba(124, 92, 255, 0.18); color: #c0acff;
@@ -359,8 +368,16 @@ input[type="checkbox"] { accent-color: var(--accent); }
   padding: 8px; margin-top: 4px; border-top: 1px dashed var(--line);
 }
 .side-filter { margin: 2px 4px 6px; height: 26px; font-size: 11.5px; }
-.hover-only { opacity: 0; transition: opacity 0.12s; }
-.side-item:hover .hover-only, .side-item.ws:hover .hover-only { opacity: 1; }
+.hover-only { opacity: 0; visibility: hidden; transition: opacity 0.12s; }
+.side-item:hover .hover-only, .side-item.ws:hover .hover-only { opacity: 1; visibility: visible; }
+/* Workspace / pin rows carry three action buttons; tighten the gaps so all of them stay
+   inside the panel instead of sliding under the scrollbar edge. */
+.side-item.ws,
+.side-item.pinned { gap: 3px; padding-right: 4px; }
+.side-item.ws .icon-btn.tiny,
+.side-item.pinned .icon-btn.tiny { flex: 0 0 auto; }
+.side-item.ws .side-count,
+.side-item.pinned .side-count { flex: 0 0 auto; }
 
 .tag-cloud { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px; }
 .tag-chip {
@@ -404,6 +421,21 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 .card.cut, .list-item.cut, .details-item.cut { opacity: 0.45; }
 .card.cut { border-style: dashed; }
 .card.drop { border-color: var(--green); background: rgba(79, 211, 155, 0.1); }
+/* The item being dragged: lift it off the grid so the move is obvious. */
+.card.dragging, .list-item.dragging, .details-item.dragging {
+  opacity: 0.5;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.card.dragging { transform: scale(0.97); }
+.list-item.dragging, .details-item.dragging { background: var(--accent-soft); }
+.list-item.drop, .details-item.drop {
+  background: rgba(79, 211, 155, 0.14);
+  box-shadow: inset 3px 0 0 var(--green);
+}
+body[data-dragging] .card,
+body[data-dragging] .list-item,
+body[data-dragging] .details-item { cursor: grabbing; }
 .card-thumb {
   position: relative; width: 100%; height: var(--thumb);
   border-radius: var(--radius-sm); overflow: hidden;
@@ -464,12 +496,14 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 .details-name { display: flex; gap: 8px; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .details-path { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .details-item > span:not(.details-name):not(.details-path) { font-size: 11px; color: var(--muted); }
+/* Same tracks and padding as .details-item, so every heading sits over its column. */
 .details-head {
   display: grid; grid-template-columns: minmax(0, 2fr) 90px 88px 130px minmax(0, 2fr);
-  gap: 10px; padding: 0 12px 0 34px; height: 28px; align-items: center;
+  gap: 10px; padding: 0 12px; height: 28px; align-items: center;
   border-bottom: 1px solid var(--line); background: var(--bg-elev);
   font-size: 10.5px; color: var(--muted);
 }
+.details-head > :first-child { padding-left: 20px; }
 .details-head button { background: none; border: 0; color: inherit; text-align: left; padding: 0; font-size: inherit; }
 .details-head button:hover { color: var(--text); }
 .details-head span { font-size: inherit; }
@@ -673,6 +707,15 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 .related-item:hover { background: var(--panel-2); color: var(--text); }
 .related-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-frame { width: 100%; height: 44vh; border: 0; background: #202124; }
+.pdf-fullscreen {
+  position: fixed; inset: 0; z-index: 320; display: flex; flex-direction: column;
+  background: rgba(5, 7, 10, 0.94);
+}
+.pdf-fullscreen-bar {
+  display: flex; align-items: center; gap: 12px; padding: 8px 14px; flex: 0 0 auto;
+  color: #e5e9f2; border-bottom: 1px solid rgba(255, 255, 255, 0.08); background: rgba(10, 12, 16, 0.7);
+}
+.pdf-frame.full { flex: 1; height: auto; min-height: 0; }
 
 /* ------------------------------------------------------------------ lightbox */
 .lightbox {
@@ -751,12 +794,18 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
   font-size: 10.5px; padding: 3px 8px; border-radius: 999px;
 }
 .quick-chip:hover { color: var(--text); border-color: var(--accent); }
-.ai-input { padding: 8px 10px 10px; border-top: 1px solid var(--line); flex: 0 0 auto; }
+/* The input form is its own layer at the bottom of the panel: nothing is painted on top
+   of it, and the text field sits above the action row inside that layer. */
+.ai-input {
+  position: relative; z-index: 2; isolation: isolate;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px 10px; border-top: 1px solid var(--line); flex: 0 0 auto;
+}
 .ai-input textarea {
   width: 100%; resize: none; font-size: 11.5px; line-height: 1.5;
   background: var(--bg-elev); border-radius: var(--radius-sm);
 }
-.ai-input-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.ai-input-actions { display: flex; justify-content: flex-end; gap: 6px; position: relative; z-index: 0; }
 .ai-stats { display: flex; gap: 10px; margin-top: 6px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .proposal {
@@ -991,6 +1040,16 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
   --radius: 14px;
   --radius-sm: 10px;
   color-scheme: dark;
+  /* Tuned in 設定 → 一般 (settings: glassBlur / glassBrightness / glassShine).
+     Windows fixes the acrylic blur radius, so the blur setting drives the frost
+     level (--glass-haze) that the panels paint over the desktop. */
+  --glass-blur: 36px;
+  --glass-bright: 0.90;
+  --glass-shine: 0.34;
+  --glass-haze: 0.38;
+  /* 背景の透明度 (settings: glassClear) — 0 でガラスの膜を消す */
+  --glass-veil: 1;
+  --glass-filter-sheet: blur(18px) saturate(180%) brightness(calc(var(--glass-bright) - 0.06));
 }
 [data-theme="glass"],
 [data-theme="glass"] body { background: transparent; }
@@ -1002,7 +1061,15 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-haze) * 0.16 * var(--glass-veil))), rgba(255, 255, 255, calc(var(--glass-haze) * 0.05 * var(--glass-veil)))),
+    linear-gradient(180deg, rgba(0, 0, 0, calc(0.05 + (1 - var(--glass-veil)) * 0.10)), rgba(0, 0, 0, calc(0.18 + (1 - var(--glass-veil)) * 0.14)));
+}
+[data-theme="glass"][data-window="inactive"] body::before {
+  /* Keep the glass clear even when the window loses focus: darkening it made the
+     whole backdrop look like the liquid glass had been turned off. */
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.18));
+  transition: background 160ms ease;
 }
 [data-theme="glass"] #root { position: relative; z-index: 1; height: 100%; }
 
@@ -1018,46 +1085,74 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 [data-theme="glass"] .titlebar,
 [data-theme="glass"] .tabbar,
 [data-theme="glass"] .preview {
-  background-color: rgba(255, 255, 255, 0.09);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02));
+  background-color: rgba(255, 255, 255, calc((0.04 + var(--glass-haze) * 0.20) * var(--glass-veil)));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.38)), rgba(255, 255, 255, 0.02));
   border-color: rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(36px) saturate(170%) brightness(0.90);
-  -webkit-backdrop-filter: blur(36px) saturate(170%) brightness(0.90);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--glass-shine));
 }
 
 /* Cards and file tiles: thin glass sheets with a soft lens edge. */
 [data-theme="glass"] .card {
-  background-color: rgba(255, 255, 255, 0.09);
+  background-color: rgba(255, 255, 255, calc((0.05 + var(--glass-haze) * 0.20) * var(--glass-veil)));
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02));
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 20px;
   box-shadow:
     0 14px 34px rgba(0, 0, 0, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(30px) saturate(170%) brightness(0.92);
-  -webkit-backdrop-filter: blur(30px) saturate(170%) brightness(0.92);
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.2)),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 0.24));
 }
+/* Selected tiles need a stronger fill in the glass theme: the plain glass fill is
+   nearly the same as the unselected one, so selection was invisible. */
+[data-theme="glass"] .card.selected {
+  background-color: rgba(10, 132, 255, 0.30);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.03));
+  border-color: rgba(130, 195, 255, 0.95);
+  box-shadow:
+    0 0 0 1px rgba(130, 195, 255, 0.85),
+    0 14px 34px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+[data-theme="glass"] .list-item.selected,
+[data-theme="glass"] .details-item.selected {
+  background: rgba(10, 132, 255, 0.34);
+  color: #ffffff;
+  box-shadow: inset 3px 0 0 #64d2ff;
+}
+[data-theme="glass"] .list-item.selected .list-name,
+[data-theme="glass"] .details-item.selected .details-name { color: #ffffff; }
+[data-theme="glass"] .card.dragging,
+[data-theme="glass"] .list-item.dragging,
+[data-theme="glass"] .details-item.dragging {
+  opacity: 0.5;
+  border-color: #64d2ff;
+  box-shadow: inset 0 0 0 1px #64d2ff;
+}
+[data-theme="glass"] .card.drop,
+[data-theme="glass"] .list-item.drop,
+[data-theme="glass"] .details-item.drop {
+  background-color: rgba(79, 211, 155, 0.24);
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+
 [data-theme="glass"] .card-thumb {
   background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(22px) saturate(170%) brightness(0.94);
-  -webkit-backdrop-filter: blur(22px) saturate(170%) brightness(0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 0.65));
 }
 
 /* Sheets: dialogs and menus float above the glass. */
 [data-theme="glass"] .modal,
 [data-theme="glass"] .context-menu {
   background-color: rgba(30, 30, 36, 0.34);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.47)), rgba(255, 255, 255, 0.04));
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 22px;
   box-shadow:
     0 30px 70px rgba(0, 0, 0, 0.40),
-    inset 0 1px 0 rgba(255, 255, 255, 0.48);
-  backdrop-filter: blur(46px) saturate(180%) brightness(0.82);
-  -webkit-backdrop-filter: blur(46px) saturate(180%) brightness(0.82);
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.4));
+  backdrop-filter: var(--glass-filter-sheet);
+  -webkit-backdrop-filter: var(--glass-filter-sheet);
 }
 
 /* Controls: pill shapes, pale glass fill, bright top edge. */
@@ -1071,18 +1166,65 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
 [data-theme="glass"] textarea {
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.20);
-  background-color: rgba(255, 255, 255, 0.10);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.04) 48%, rgba(0, 0, 0, 0.06));
+  background-color: rgba(255, 255, 255, calc((0.06 + var(--glass-haze) * 0.16) * var(--glass-veil)));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.60)), rgba(255, 255, 255, 0.04) 48%, rgba(0, 0, 0, 0.06));
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.48);
-  backdrop-filter: blur(26px) saturate(170%) brightness(0.94);
-  -webkit-backdrop-filter: blur(26px) saturate(170%) brightness(0.94);
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.4));
   transition: box-shadow 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
 }
 [data-theme="glass"] .btn,
 [data-theme="glass"] .segmented { border-radius: 999px; }
 [data-theme="glass"] .icon-btn { border-radius: 10px; }
+[data-theme="glass"] ::placeholder { color: rgba(255, 255, 255, 0.58); }
+/* The sparkle button lives inside the search bar; give it a lighter treatment so it
+   does not read as a separate glass pill overlapping the input field. */
+[data-theme="glass"] .toolbar-search .icon-btn {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="glass"] .toolbar-search .icon-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border: 0;
+  box-shadow: none;
+}
+/* The search field is one glass pill. Without this, the glass input rule paints a second
+   pill inside it, on top of the search icon and the placeholder. */
+[data-theme="glass"] .toolbar-search input,
+[data-theme="glass"] .toolbar-search input:focus {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0 4px 0 0;
+  height: 26px;
+}
+/* Breadcrumbs: the row is the glass surface, the crumbs inside stay flat. */
+[data-theme="glass"] .breadcrumbs { background-color: rgba(255, 255, 255, calc((0.06 + var(--glass-haze) * 0.14) * var(--glass-veil))); }
+[data-theme="glass"] .crumb { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-theme="glass"] .crumb:hover { background: rgba(255, 255, 255, 0.16); }
+/* View-mode buttons: only the active one is filled. The fill belongs to the button
+   itself, so no second shape is layered over the group. */
+[data-theme="glass"] .segmented .icon-btn {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 999px;
+}
+[data-theme="glass"] .segmented .icon-btn:hover { background: rgba(255, 255, 255, 0.16); }
+[data-theme="glass"] .segmented .icon-btn.active {
+  background: rgba(10, 132, 255, 0.55);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
 [data-theme="glass"] .btn:hover,
 [data-theme="glass"] .icon-btn:hover,
 [data-theme="glass"] .subfolder-row:hover {
@@ -1090,7 +1232,7 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
   border-color: rgba(255, 255, 255, 0.36);
   box-shadow:
     0 8px 22px rgba(0, 0, 0, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.62);
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.8));
 }
 [data-theme="glass"] .btn:active,
 [data-theme="glass"] .icon-btn:active { transform: translateY(1px) scale(0.99); }
@@ -1105,7 +1247,7 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.04) 52%, rgba(0, 0, 0, 0.10));
   box-shadow:
     0 10px 26px rgba(10, 132, 255, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.62);
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.8));
 }
 [data-theme="glass"] .btn.primary:hover,
 [data-theme="glass"] .side-pin-add:hover,
@@ -1113,8 +1255,20 @@ button.tag-chip:hover { border-color: var(--accent); color: var(--text); }
   background-color: rgba(10, 132, 255, 0.74);
   box-shadow:
     0 12px 30px rgba(10, 132, 255, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 2.1));
 }
+
+/* Full-screen views keep the desktop visible: at 背景の透明度 100% the veil is gone. */
+[data-theme="glass"] .lightbox,
+[data-theme="glass"] .pdf-fullscreen {
+  background: rgba(8, 10, 14, calc(0.03 + 0.62 * var(--glass-veil)));
+}
+[data-theme="glass"] .lightbox-bar,
+[data-theme="glass"] .pdf-fullscreen-bar {
+  background: rgba(10, 12, 16, calc(0.20 + 0.45 * var(--glass-veil)));
+  border-color: rgba(255, 255, 255, 0.14);
+}
+[data-theme="glass"] .pdf-frame { background: rgba(16, 18, 24, calc(0.35 + 0.55 * var(--glass-veil))); }
 
 [data-theme="glass"] .media-box,
 [data-theme="glass"] .wave-wrap {

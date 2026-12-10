@@ -1,7 +1,7 @@
 // File kind + MIME detection. Single source of truth shared by the main process.
 export const IMAGE_EXT = [
   "jpg", "jpeg", "png", "webp", "gif", "svg", "bmp", "tif", "tiff", "avif", "heic", "ico",
-  "psd", "ai", "exr", "hdr", "dng", "cr2", "nef", "arw", "raf", "kra",
+  "psd", "ai", "exr", "hdr", "dng", "cr2", "nef", "arw", "raf", "kra", "clip",
 ];
 export const VIDEO_EXT = [
   "mp4", "mov", "avi", "mkv", "webm", "m4v", "wmv", "flv", "mpg", "mpeg", "mts", "m2ts",

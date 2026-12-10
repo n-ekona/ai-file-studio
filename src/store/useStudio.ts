@@ -95,6 +95,7 @@ interface StudioState {
 
   patchSettings(patch: Partial<AppSettings>): Promise<void>;
   toggleTheme(): Promise<void>;
+  toggleGlass(): Promise<void>;
 
   toast(text: string, kind?: Toast["kind"]): void;
   dismissToast(id: string): void;
@@ -150,6 +151,10 @@ const uid = (prefix: string) =>
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: "dark",
+  glassBlur: 36,
+  glassBrightness: 90,
+  glassShine: 34,
+  glassClear: 0,
   thumbSize: 168,
   viewMode: "grid",
   sort: "name",
@@ -342,6 +347,44 @@ async function fetchView(state: StudioState, api: StudioApi, view: ViewState, of
   return { entries: [], total: 0, hasMore: false };
 }
 
+const clampNumber = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Liquid glass tuning lives in settings; the CSS reads these three variables. */
+export function applyGlassVars(s: {
+  glassBlur?: number;
+  glassBrightness?: number;
+  glassShine?: number;
+  glassClear?: number;
+}) {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  const blur = clampNumber(Number(s.glassBlur ?? 36), 0, 80);
+  const brightness = clampNumber(Number(s.glassBrightness ?? 90), 40, 150);
+  const shine = clampNumber(Number(s.glassShine ?? 34), 0, 100);
+  const clear = clampNumber(Number(s.glassClear ?? 0), 0, 100);
+  const b = blur;
+  const br = brightness / 100;
+  const sh = shine / 100;
+  el.style.setProperty("--glass-blur", `${b}px`);
+  el.style.setProperty("--glass-bright", String(br));
+  el.style.setProperty("--glass-shine", String(sh));
+  // Windows fixes the acrylic blur radius, so the blur slider cannot change the
+  // desktop blur directly. It drives the visible frost of the glass instead.
+  el.style.setProperty("--glass-haze", (0.10 + (b / 80) * 0.62).toFixed(3));
+  // 背景の透明度: 100% removes the glass veil, so the desktop shows through.
+  el.style.setProperty("--glass-veil", ((100 - clear) / 100).toFixed(3));
+  // Also write the derived filter variables directly so a slider change always
+  // re-paints the backdrop-filter (some engines do not re-evaluate nested vars).
+  el.style.setProperty("--glass-filter", `blur(${b}px) saturate(170%) brightness(${br})`);
+  el.style.setProperty("--glass-filter-soft", `blur(${Math.round(b * 0.84)}px) saturate(170%) brightness(${br})`);
+  el.style.setProperty("--glass-filter-tile", `blur(${Math.round(b * 0.62)}px) saturate(170%) brightness(${br + 0.04})`);
+  el.style.setProperty("--glass-filter-sheet", `blur(${Math.round(b * 1.28)}px) saturate(180%) brightness(${br - 0.08})`);
+  el.style.setProperty("--glass-filter-control", `blur(${Math.round(b * 0.72)}px) saturate(170%) brightness(${br + 0.04})`);
+  // Force Chromium to re-evaluate backdrop-filter after the variable changes;
+  // otherwise the panels keep the old blur until the next repaint trigger.
+  void document.documentElement.offsetHeight;
+}
+
 export const useStudio = create<StudioState>()((set, get) => ({
   ready: false,
   api: null,
@@ -417,6 +460,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
         ],
       });
       document.documentElement.dataset.theme = settings.theme;
+      applyGlassVars(settings);
       await get().navigate(get().view, { push: true });
       if (!settings.onboarded) set({ modal: "onboarding" });
     } catch (err) {
@@ -656,6 +700,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
       }));
     }
     if (patch.theme) document.documentElement.dataset.theme = patch.theme;
+    applyGlassVars(next);
     const api = get().api;
     if (api && isDesktop) {
       try {
@@ -668,6 +713,12 @@ export const useStudio = create<StudioState>()((set, get) => ({
 
   toggleTheme() {
     return get().patchSettings({ theme: get().settings.theme === "dark" ? "light" : "dark" });
+  },
+
+  toggleGlass() {
+    const s = get().settings;
+    if (s.theme === "glass") return get().patchSettings({ theme: "dark" });
+    return get().patchSettings({ theme: "glass" });
   },
 
   toast(text, kind = "info") {

@@ -1,4 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, screen, shell } from "electron";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { autoUpdater } = require("electron-updater");
 import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -545,7 +548,7 @@ function registerIpc() {
       return [];
     }
     const picks = entries
-      .filter((e) => !e.isDir && (e.kind === "image" || e.kind === "video"))
+      .filter((e) => !e.isDir && (e.kind === "image" || e.kind === "video" || e.ext === "pdf"))
       .slice(0, limit);
     const out = [];
     for (const e of picks) {
@@ -803,6 +806,21 @@ function registerIpc() {
     fullscreen: Boolean(services.win?.isFullScreen()),
   }));
 
+  // --- auto update -----------------------------------------------------------
+  handle("app:checkUpdate", async () => {
+    if (!app.isPackaged) return { status: "dev", message: "開発モードでは更新チェックは無効です" };
+    try {
+      const res = await autoUpdater.checkForUpdates();
+      return { status: "checked", version: res?.updateInfo?.version || null };
+    } catch (err) {
+      return { status: "error", message: err?.message || String(err) };
+    }
+  });
+  handle("app:installUpdate", async () => {
+    autoUpdater.quitAndInstall();
+    return true;
+  });
+
   // --- misc ------------------------------------------------------------------
   handle("app:openDataDir", async () => {
     await fsp.mkdir(root, { recursive: true });
@@ -885,8 +903,14 @@ function saveWindowState(win) {
 
 // Liquid glass shows the real desktop behind the window: Windows 11 acrylic blurs it.
 // The other themes keep the opaque dark backdrop.
-function applyWindowTheme(win, theme) {
+const appliedWindowThemes = new WeakMap();
+
+function applyWindowTheme(win, theme, { force = false } = {}) {
   if (!win || win.isDestroyed()) return;
+  // Every call repaints the window backdrop. Calling it again with the same theme
+  // made the liquid glass blink, so skip repeats unless a state change needs them.
+  if (!force && appliedWindowThemes.get(win) === theme) return;
+  appliedWindowThemes.set(win, theme);
   const glass = theme === "glass";
   try {
     win.setBackgroundColor(glass ? "#00000000" : "#0d0f13");
@@ -894,8 +918,9 @@ function applyWindowTheme(win, theme) {
     /* theme is best-effort */
   }
   if (process.platform === "win32" && typeof win.setBackgroundMaterial === "function") {
+    const material = glass ? "acrylic" : "none";
     try {
-      win.setBackgroundMaterial(glass ? "acrylic" : "none");
+      win.setBackgroundMaterial(material);
     } catch {
       /* older Windows builds reject the material */
     }
@@ -914,6 +939,11 @@ function createWindow() {
       : {}),
     minWidth: 1040,
     minHeight: 640,
+    // Do NOT set transparent: true here. On Windows Electron then drops
+    // WS_THICKFRAME, and the window stops being handled as a normal window:
+    // no Aero Snap, no drag/double-click maximize, no proper placement.
+    // Acrylic still shows: an all-zero background color lets the system backdrop
+    // through without the transparent-window path.
     backgroundColor: glass ? "#00000000" : "#0d0f13",
     // Acrylic blurs the desktop behind the window; only the glass theme wants that.
     ...(process.platform === "win32" ? { backgroundMaterial: glass ? "acrylic" : "none" } : {}),
@@ -967,6 +997,36 @@ function createWindow() {
   win.on("unmaximize", pushWinState);
   win.on("enter-full-screen", pushWinState);
   win.on("leave-full-screen", pushWinState);
+
+  // Windows drops the acrylic backdrop on some state changes (maximize, Aero
+  // Snap, fullscreen enter/leave). Re-apply it once, after the window state has
+  // settled. Focus, resize and move are left alone, and nothing runs on a timer:
+  // each extra call repainted the backdrop and made the glass theme blink.
+  const refreshBackdrop = (force = false) => {
+    const current = readSettings(services.db).theme || "dark";
+    if (current !== "glass") return;
+    applyWindowTheme(win, current, { force });
+  };
+  let backdropTimer = null;
+  const refreshBackdropSoon = () => {
+    if (backdropTimer) clearTimeout(backdropTimer);
+    backdropTimer = setTimeout(() => refreshBackdrop(true), 260);
+  };
+  for (const ev of [
+    "maximize",
+    "unmaximize",
+    "restore",
+    "enter-full-screen",
+    "leave-full-screen",
+    // Video / element fullscreen also changes the window state and drops the backdrop.
+    "enter-html-full-screen",
+    "leave-html-full-screen",
+  ]) {
+    win.on(ev, refreshBackdropSoon);
+  }
+  win.on("closed", () => {
+    if (backdropTimer) clearTimeout(backdropTimer);
+  });
 
   win.webContents.on("before-input-event", (_e, input) => {
     if (input.key === "F12" && input.type === "keyDown") win.webContents.toggleDevTools();
@@ -1022,6 +1082,24 @@ app.whenReady().then(async () => {
   registerMediaProtocol();
   registerIpc();
   createWindow();
+
+  // --- auto update (GitHub releases) ----------------------------------------
+  if (app.isPackaged) {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on("checking-for-update", () => send("update:status", { status: "checking" }));
+    autoUpdater.on("update-available", (info) => send("update:status", { status: "available", version: info?.version }));
+    autoUpdater.on("update-not-available", (info) => send("update:status", { status: "not-available", version: info?.version }));
+    autoUpdater.on("download-progress", (p) => send("update:status", { status: "downloading", percent: Math.round(p?.percent || 0) }));
+    autoUpdater.on("update-downloaded", (info) => send("update:status", { status: "downloaded", version: info?.version }));
+    autoUpdater.on("error", (err) => send("update:status", { status: "error", message: err?.message || String(err) }));
+    // Delay the first check so startup is not blocked.
+    setTimeout(() => {
+      autoUpdater.checkForUpdates().catch((err) => {
+        void appendLog("update.log", `check failed: ${err?.message || err}`);
+      });
+    }, 15000);
+  }
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
