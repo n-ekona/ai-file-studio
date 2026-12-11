@@ -69,20 +69,39 @@ export default function App() {
     if (!api) return;
     let alive = true;
     let objectUrl: string | null = null;
-    void api
-      .wallpaper()
-      .then(async (url) => {
-        if (!alive || !url) return;
-        // A blob URL keeps the (large) data URL out of the CSS variable.
-        objectUrl = URL.createObjectURL(await (await fetch(url)).blob());
-        if (!alive) return;
-        document.documentElement.style.setProperty("--glass-wallpaper", `url("${objectUrl}")`);
-      })
-      .catch(() => {
-        /* keep the CSS gradient fallback */
-      });
+    const applyWallpaper = () => {
+      void api
+        .wallpaper()
+        .then(async (url) => {
+          if (!alive || !url) return;
+          // Revoke the previous blob URL before creating a new one.
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+          }
+          // A blob URL keeps the (large) data URL out of the CSS variable.
+          const next = URL.createObjectURL(await (await fetch(url)).blob());
+          if (!alive) {
+            URL.revokeObjectURL(next);
+            return;
+          }
+          objectUrl = next;
+          document.documentElement.style.setProperty("--glass-wallpaper", `url("${objectUrl}")`);
+        })
+        .catch(() => {
+          /* keep the CSS gradient fallback */
+        });
+    };
+    applyWallpaper();
+    // Re-read the wallpaper when the window regains focus, so a desktop wallpaper
+    // change made in Windows shows up without restarting the app.
+    const onFocus = () => {
+      if (alive) applyWallpaper();
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       alive = false;
+      window.removeEventListener("focus", onFocus);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [ready, settings.theme]);

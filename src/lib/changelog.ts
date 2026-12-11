@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.9",
+    date: "2026-12-12",
+    notes: [
+      "デスクトップ壁紙の変更にリキッドグラスの背景が追従",
+    ],
+  },
+  {
     version: "0.3.8",
     date: "2026-12-12",
     notes: [

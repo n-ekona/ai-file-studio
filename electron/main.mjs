@@ -540,10 +540,10 @@ function registerIpc() {
   // The liquid glass backdrop. Windows acrylic cannot blur behind the client area
   // unless the window is transparent, and a transparent window loses resize/snap,
   // so the renderer paints the desktop wallpaper itself and blurs it with CSS.
-  let wallpaperCache;
+  // Cache the wallpaper keyed by its file path and mtime, so a changed desktop
+  // wallpaper is picked up without re-reading the image on every call.
+  let wallpaperCache = { file: null, mtime: 0, data: null, loaded: false };
   handle("desk:wallpaper", async () => {
-    if (wallpaperCache !== undefined) return wallpaperCache;
-    wallpaperCache = null;
     try {
       const out = await new Promise((resolve, reject) => {
         execFile(
@@ -555,19 +555,35 @@ function registerIpc() {
       });
       const m = /WallPaper\s+REG_SZ\s+(.+)/.exec(String(out));
       const file = m?.[1]?.trim();
-      if (file && fs.existsSync(file)) {
-        const img = nativeImage.createFromPath(file);
-        if (img && !img.isEmpty()) {
-          const { width } = img.getSize();
-          // The backdrop is blurred, so 1920 wide is plenty and keeps the copy small.
-          const sized = width > 1920 ? img.resize({ width: 1920, quality: "good" }) : img;
-          wallpaperCache = `data:image/jpeg;base64,${sized.toJPEG(82).toString("base64")}`;
-        }
+      if (!file || !fs.existsSync(file)) {
+        wallpaperCache = { file: null, mtime: 0, data: null, loaded: true };
+        return null;
       }
+      const stat = fs.statSync(file);
+      if (
+        wallpaperCache.loaded &&
+        wallpaperCache.file === file &&
+        wallpaperCache.mtime === stat.mtimeMs &&
+        wallpaperCache.data
+      ) {
+        return wallpaperCache.data;
+      }
+      const img = nativeImage.createFromPath(file);
+      if (img && !img.isEmpty()) {
+        const { width } = img.getSize();
+        // The backdrop is blurred, so 1920 wide is plenty and keeps the copy small.
+        const sized = width > 1920 ? img.resize({ width: 1920, quality: "good" }) : img;
+        const data = `data:image/jpeg;base64,${sized.toJPEG(82).toString("base64")}`;
+        wallpaperCache = { file, mtime: stat.mtimeMs, data, loaded: true };
+        return data;
+      }
+      wallpaperCache = { file, mtime: stat.mtimeMs, data: null, loaded: true };
+      return null;
     } catch {
       /* no wallpaper readable: the renderer keeps its gradient fallback */
     }
-    return wallpaperCache;
+    if (!wallpaperCache.loaded) wallpaperCache.loaded = true;
+    return wallpaperCache.data;
   });
 
   // --- thumbnails ------------------------------------------------------------
