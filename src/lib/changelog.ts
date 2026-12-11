@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.6",
+    date: "2026-12-12",
+    notes: [
+      "リキッドグラスの壁紙がずれ・伸びる問題を修正（背景の inset を固定値に）",
+    ],
+  },
+  {
     version: "0.3.5",
     date: "2026-12-12",
     notes: [

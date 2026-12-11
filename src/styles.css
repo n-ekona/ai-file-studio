@@ -1145,8 +1145,10 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"] body::before {
   content: "";
   position: fixed;
-  /* The blur fades the edges; the negative inset keeps them off screen. */
-  inset: calc(var(--glass-blur) * -3);
+  /* The blur fades the edges; the negative inset keeps them off screen. The inset
+     is fixed (not tied to the blur radius) so changing the blur slider no longer
+     re-fits the wallpaper and makes the backdrop jump or stretch. */
+  inset: -240px;
   z-index: 0;
   pointer-events: none;
   background-color: #0f141b;
