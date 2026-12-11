@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.15",
+    date: "2026-12-11",
+    notes: [
+      "更新バーと通知トーストが重なって見にくい問題を修正",
+    ],
+  },
+  {
     version: "0.3.14",
     date: "2026-12-11",
     notes: [

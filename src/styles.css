@@ -1041,7 +1041,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
 .confirm-actions .btn { flex: 1; justify-content: center; }
 
 /* toasts */
-.toasts { position: fixed; right: 16px; bottom: 42px; z-index: 400; display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
+.toasts { position: fixed; right: 16px; bottom: 80px; z-index: 400; display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
 .toast {
   display: flex; align-items: flex-start; gap: 8px;
   background: var(--elev); border: 1px solid var(--line); border-left: 3px solid var(--accent);
