@@ -416,7 +416,7 @@ export function createMockApi(): StudioApi {
       return { maximized: false, fullscreen: false };
     },
     async systemStats() {
-      return { ramTotal: 32 * 1024 ** 3, ramUsed: 8 * 1024 ** 3, npu: 33.4 };
+      return { ramTotal: 32 * 1024 ** 3, ramUsed: 8 * 1024 ** 3, npu: 33.4, appMemoryKB: 420 * 1024, processCount: 4 };
     },
     async checkUpdate() {
       return { status: "dev", message: "デモモードでは更新チェックは無効です" };

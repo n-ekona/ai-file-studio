@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.7",
+    date: "2026-12-12",
+    notes: [
+      "ステータスバーにアプリ全体のメモリ使用量（MB）を表示",
+      "pdf.js を必要時だけ読み込むようにしてメモリと起動時間を改善",
+    ],
+  },
+  {
     version: "0.3.6",
     date: "2026-12-12",
     notes: [

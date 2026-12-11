@@ -38,7 +38,7 @@ export interface StudioApi {
   lanStatus(): Promise<LanStatus>;
   setLan(payload: { enabled?: boolean; port?: number }): Promise<LanStatus>;
   rotateLanToken(): Promise<LanStatus>;
-  systemStats(): Promise<{ ramTotal: number; ramUsed: number; npu: number | null }>;
+  systemStats(): Promise<{ ramTotal: number; ramUsed: number; npu: number | null; appMemoryKB: number; processCount: number }>;
   checkUpdate(): Promise<{ status: string; version?: string | null; message?: string }>;
   installUpdate(): Promise<boolean>;
   onUpdateStatus(cb: (s: { status: string; version?: string; percent?: number; message?: string }) => void): () => void;

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useStudio } from "../store/useStudio";
 import { formatBytes, formatNumber, KIND_LABEL } from "../lib/format";
 import { Icon } from "./icons";
+import { isDesktop } from "../lib/bridge";
 
 /** Size of the open folder plus the free space of its drive, as numbers and a bar. */
 function FolderUsage() {
@@ -69,6 +70,31 @@ export function StatusBar() {
   const scanProgress = useStudio((s) => s.scanProgress);
   const aiProgress = useStudio((s) => s.aiProgress);
   const aiAnalyzing = useStudio((s) => s.aiAnalyzing);
+  const [appMemMB, setAppMemMB] = useState<number | null>(null);
+  const [appProcCount, setAppProcCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    const api = useStudio.getState().api;
+    if (!api || !isDesktop) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const s = await api.systemStats();
+        if (alive) {
+          setAppMemMB(Math.round(s.appMemoryKB / 1024));
+          setAppProcCount(s.processCount);
+        }
+      } catch {
+        /* stats are optional */
+      }
+    };
+    void tick();
+    const id = window.setInterval(tick, 3000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
 
   const visible = listing.entries;
   const totalSize = visible.reduce((sum, e) => sum + e.size, 0);
@@ -126,6 +152,14 @@ export function StatusBar() {
           </span>
         ) : null}
         <FolderUsage />
+        {appMemMB != null ? (
+          <span
+            className="status-item muted"
+            title={`アプリ全体のメモリ使用量（全プロセス合計）${appProcCount ? ` · ${appProcCount} プロセス` : ""}`}
+          >
+            RAM {appMemMB} MB
+          </span>
+        ) : null}
         <div className="size-slider" title="サムネイルサイズ">
           <Icon name="grid" size={12} />
           <input

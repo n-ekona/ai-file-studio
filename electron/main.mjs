@@ -916,7 +916,18 @@ function registerIpc() {
   handle("sys:stats", async () => {
     const ramTotal = os.totalmem();
     startNpuMonitor();
-    return { ramTotal, ramUsed: ramTotal - os.freemem(), npu: npuMonitor.latest };
+    // Sum the working set of every process the app owns (main + renderer + GPU +
+    // utility). The OS "RAM used" line alone does not tell the user how much
+    // this app consumes.
+    const metrics = app.getAppMetrics();
+    const appMemoryKB = metrics.reduce((sum, m) => sum + (m.memory?.workingSetSize || 0), 0);
+    return {
+      ramTotal,
+      ramUsed: ramTotal - os.freemem(),
+      npu: npuMonitor.latest,
+      appMemoryKB,
+      processCount: metrics.length,
+    };
   });
 }
 

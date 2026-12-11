@@ -2,16 +2,27 @@
 // provider, so the Shell source comes up empty on some machines. pdf.js runs
 // in the renderer instead and draws page 1 to a small JPEG, which works
 // everywhere the PDF preview itself works.
-import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
-// The packaged app loads the page from file://, and Chromium refuses to start a
-// worker from a file:// URL. pdf.js then never finishes and the tile falls back
-// to the Shell, which has no PDF provider on many machines. Handing pdf.js its
-// worker code as a normal module makes it run on the main thread instead, so no
-// worker is created at all.
-import * as pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
-
-(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
-GlobalWorkerOptions.workerSrc = "";
+// pdf.js is large (the worker module alone is ~1.3 MB). Importing it statically
+// pulled it into the main bundle and parsed it at startup, which inflated memory
+// and load time for everyone, even users who never open a PDF. Load it on demand
+// instead, so the cost only happens when a PDF thumbnail is actually rendered.
+let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
+function loadPdfjs() {
+  if (pdfjsPromise) return pdfjsPromise;
+  pdfjsPromise = (async () => {
+    const [pdfjs, worker] = await Promise.all([
+      import("pdfjs-dist"),
+      import("pdfjs-dist/build/pdf.worker.min.mjs"),
+    ]);
+    // The packaged app loads the page from file://, and Chromium refuses to start
+    // a worker from a file:// URL. Handing pdf.js its worker code as a normal
+    // module makes it run on the main thread instead, so no worker is created.
+    (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
+    pdfjs.GlobalWorkerOptions.workerSrc = "";
+    return pdfjs;
+  })();
+  return pdfjsPromise;
+}
 
 const cache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
@@ -25,7 +36,8 @@ async function render(fileUrl: string, px: number): Promise<string> {
   const res = await fetch(fileUrl);
   if (!res.ok) throw new Error("PDFを読み込めませんでした");
   const data = new Uint8Array(await res.arrayBuffer());
-  const task = getDocument({ data });
+  const pdfjs = await loadPdfjs();
+  const task = pdfjs.getDocument({ data });
   const doc = await task.promise;
   try {
     const page = await doc.getPage(1);
