@@ -1201,7 +1201,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"] .tabbar,
 [data-theme="glass"] .preview {
   background-color: rgba(255, 255, 255, calc((0.04 + var(--glass-haze) * 0.20) * var(--glass-veil)));
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.38)), rgba(255, 255, 255, 0.02));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.38 * var(--glass-veil))), rgba(255, 255, 255, calc(0.02 * var(--glass-veil))));
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--glass-shine));
 }
@@ -1209,7 +1209,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
 /* Cards and file tiles: thin glass sheets with a soft lens edge. */
 [data-theme="glass"] .card {
   background-color: rgba(255, 255, 255, calc((0.05 + var(--glass-haze) * 0.20) * var(--glass-veil)));
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(0.12 * var(--glass-veil))), rgba(255, 255, 255, calc(0.02 * var(--glass-veil))));
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 20px;
   box-shadow:
@@ -1260,7 +1260,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"] .modal,
 [data-theme="glass"] .context-menu {
   background-color: rgba(30, 30, 36, 0.34);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.47)), rgba(255, 255, 255, 0.04));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.47 * var(--glass-veil))), rgba(255, 255, 255, calc(0.04 * var(--glass-veil))));
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 22px;
   box-shadow:
@@ -1282,7 +1282,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.20);
   background-color: rgba(255, 255, 255, calc((0.06 + var(--glass-haze) * 0.16) * var(--glass-veil)));
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.60)), rgba(255, 255, 255, 0.04) 48%, rgba(0, 0, 0, 0.06));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.60 * var(--glass-veil))), rgba(255, 255, 255, calc(0.04 * var(--glass-veil))) 48%, rgba(0, 0, 0, calc(0.06 * var(--glass-veil))));
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.4));
@@ -1359,7 +1359,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
   font-weight: 600;
   border-color: rgba(255, 255, 255, 0.30);
   background-color: rgba(10, 132, 255, 0.62);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.04) 52%, rgba(0, 0, 0, 0.10));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(0.30 * var(--glass-veil))), rgba(255, 255, 255, calc(0.04 * var(--glass-veil))) 52%, rgba(0, 0, 0, calc(0.10 * var(--glass-veil))));
   box-shadow:
     0 10px 26px rgba(10, 132, 255, 0.34),
     inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.8));

@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.13",
+    date: "2026-12-11",
+    notes: [
+      "リキッドグラスの透明度スライダーが実際に反映されるように修正（パネルの光沢も透明度に連動）",
+    ],
+  },
+  {
     version: "0.3.10",
     date: "2026-12-12",
     notes: [
