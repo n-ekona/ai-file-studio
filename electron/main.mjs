@@ -460,7 +460,10 @@ function registerIpc() {
     return dest;
   });
   handle("fs:transfer", async (args) => {
-    const results = await fsSvc.transferPaths(args.paths, args.destDir, args.mode);
+    const results = await fsSvc.transferPaths(args.paths, args.destDir, args.mode, (p) =>
+      send("op:progress", { ...p, label: args.mode === "move" ? "移動" : "コピー" }),
+    );
+    send("op:progress", { kind: args.mode, label: args.mode === "move" ? "移動" : "コピー", done: results.length, total: results.length, finished: true });
     const done = results.filter((r) => r.ok && r.dest && r.dest !== r.src);
     // Manual moves/copies are undoable too — not just AI-approved operations.
     const steps = done.map((r) =>
@@ -486,7 +489,8 @@ function registerIpc() {
     return results;
   });
   handle("fs:trash", async (args) => {
-    const results = await fsSvc.trashPaths(args.paths, shell);
+    const results = await fsSvc.trashPaths(args.paths, shell, (p) => send("op:progress", { ...p, label: "ゴミ箱へ移動" }));
+    send("op:progress", { kind: "trash", label: "ゴミ箱へ移動", done: results.length, total: results.length, finished: true });
     services.db.addOperation({
       id: newId("op"),
       at: Date.now(),
@@ -499,7 +503,8 @@ function registerIpc() {
   });
   // Explicit fallback for locations without a Recycle Bin (network drives/NAS).
   handle("fs:delete", async (args) => {
-    const results = await fsSvc.deletePaths(args.paths || []);
+    const results = await fsSvc.deletePaths(args.paths || [], (p) => send("op:progress", { ...p, label: "完全に削除" }));
+    send("op:progress", { kind: "delete", label: "完全に削除", done: results.length, total: results.length, finished: true });
     services.db.addOperation({
       id: newId("op"),
       at: Date.now(),

@@ -38,6 +38,62 @@ function ModalShell({
   );
 }
 
+/** In-app confirmation sheet; replaces the plain window.confirm box for deletes. */
+export function ConfirmDialog() {
+  const options = useStudio((s) => s.confirm);
+
+  useEffect(() => {
+    if (!options) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") useStudio.getState().answerConfirm(false);
+      if (e.key === "Enter") useStudio.getState().answerConfirm(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [options]);
+
+  if (!options) return null;
+  const items = options.items || [];
+
+  return (
+    <div
+      className="modal-overlay confirm-overlay"
+      onMouseDown={(e) => e.target === e.currentTarget && useStudio.getState().answerConfirm(false)}
+    >
+      <div className={`modal confirm ${options.danger ? "danger" : ""}`} role="alertdialog" aria-label={options.title}>
+        <div className="confirm-icon">
+          <Icon name={options.danger ? "warning" : "trash"} size={20} />
+        </div>
+        <h2 className="confirm-title">{options.title}</h2>
+        {options.message ? <p className="confirm-message">{options.message}</p> : null}
+        {items.length ? (
+          <div className="confirm-items">
+            {items.slice(0, 6).map((name, i) => (
+              <span key={`${name}-${i}`} className="confirm-item" title={name}>
+                {name}
+              </span>
+            ))}
+            {items.length > 6 ? <span className="confirm-more">…他 {items.length - 6} 件</span> : null}
+          </div>
+        ) : null}
+        {options.note ? <p className="confirm-note">{options.note}</p> : null}
+        <div className="confirm-actions">
+          <button className="btn ghost" onClick={() => useStudio.getState().answerConfirm(false)}>
+            キャンセル
+          </button>
+          <button
+            className={`btn confirm-ok ${options.danger ? "danger" : "primary"}`}
+            autoFocus
+            onClick={() => useStudio.getState().answerConfirm(true)}
+          >
+            {options.confirmLabel || "OK"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Toasts() {
   const toasts = useStudio((s) => s.toasts);
   return (
@@ -220,8 +276,14 @@ export function DuplicatesModal() {
                     ) : (
                       <button
                         className="btn ghost small danger"
-                        onClick={() => {
-                          if (!window.confirm(`ゴミ箱へ移動しますか？\n${p}`)) return;
+                        onClick={async () => {
+                          const ok = await useStudio.getState().askConfirm({
+                            title: "ゴミ箱へ移動しますか？",
+                            items: [p.split(/[\\/]/).pop() || p],
+                            note: "ゴミ箱から復元できます。",
+                            confirmLabel: "ゴミ箱へ移動",
+                          });
+                          if (!ok) return;
                           void api?.trash([p]).then(() => {
                             useStudio.getState().toast("ゴミ箱へ移動しました", "success");
                             void useStudio.getState().findDuplicates();
@@ -547,6 +609,7 @@ export function Dialogs() {
       <WorkspaceModal />
       <Onboarding />
       <ChangelogModal />
+      <ConfirmDialog />
     </>
   );
 }

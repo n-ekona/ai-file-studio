@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.4",
+    date: "2026-12-12",
+    notes: [
+      "画面右下に進捗カードを追加（更新のダウンロード％、移動・コピー・削除の件数）",
+      "削除の確認をアプリ内の専用ダイアログに一新",
+      "テーマ切り替えを最適化（切り替え中のトランジションを停止し、一度に描画）",
+    ],
+  },
+  {
     version: "0.3.3",
     date: "2026-12-12",
     notes: [

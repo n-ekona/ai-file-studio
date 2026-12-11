@@ -17,6 +17,37 @@ export interface Toast {
   text: string;
 }
 
+/** What the in-app confirmation dialog shows. */
+export interface ConfirmOptions {
+  title: string;
+  message?: string;
+  items?: string[];
+  note?: string;
+  confirmLabel?: string;
+  danger?: boolean;
+}
+
+/** A running file operation (move, copy, trash, delete). */
+export interface OpProgressState {
+  kind: string;
+  label: string;
+  done: number;
+  total: number;
+  current?: string;
+  finished?: boolean;
+  finishedAt?: number;
+}
+
+/** Last update-check / download state from the main process. */
+export interface UpdateProgressState {
+  status: string;
+  version?: string;
+  percent?: number;
+  message?: string;
+}
+
+let confirmResolve: ((ok: boolean) => void) | null = null;
+
 interface ListingState {
   entries: FileEntry[];
   total: number;
@@ -66,6 +97,13 @@ interface StudioState {
   activeTabId: string;
   /** Bumped by a manual reload so thumbnails are rebuilt instead of reused. */
   thumbEpoch: number;
+  /** In-app replacement for window.confirm (file deletes and similar). */
+  confirm: ConfirmOptions | null;
+  opProgress: OpProgressState | null;
+  updateProgress: UpdateProgressState | null;
+
+  askConfirm(options: ConfirmOptions): Promise<boolean>;
+  answerConfirm(ok: boolean): void;
 
   init(): Promise<void>;
   navigate(view: ViewState, opts?: { push?: boolean }): Promise<void>;
@@ -192,12 +230,14 @@ async function offerPermanentDelete(
   const api = useStudio.getState().api;
   const failed = results.filter((r): r is { ok: boolean; path: string; noTrash?: boolean } => !r.ok && !!r.noTrash && !!r.path);
   if (!api || !failed.length) return 0;
-  const ok = window.confirm(
-    `${failed.length}件はゴミ箱へ移動できませんでした（ネットワークドライブなど、ゴミ箱が使えない場所です）。\n\n` +
-      `完全に削除しますか？この操作は元に戻せません。\n\n` +
-      failed.slice(0, 8).map((f) => basename(f.path)).join("\n") +
-      (failed.length > 8 ? `\n…他${failed.length - 8}件` : ""),
-  );
+  const ok = await useStudio.getState().askConfirm({
+    title: "完全に削除しますか？",
+    message: `${failed.length}件はゴミ箱へ移動できませんでした（ネットワークドライブなど、ゴミ箱が使えない場所です）。`,
+    items: failed.map((f) => basename(f.path)),
+    note: "この操作は元に戻せません。",
+    confirmLabel: "完全に削除",
+    danger: true,
+  });
   if (!ok) return 0;
   const deleted = await api.deletePaths(failed.map((f) => f.path));
   const count = deleted.filter((d) => d.ok).length;
@@ -349,6 +389,22 @@ async function fetchView(state: StudioState, api: StudioApi, view: ViewState, of
 
 const clampNumber = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/**
+ * Switch the palette in one paint. Elements carry colour transitions, so changing
+ * the theme used to animate every panel at once and looked slow. The class turns
+ * transitions off until the new colours are on screen.
+ */
+function applyTheme(el: HTMLElement, theme: string) {
+  if (el.dataset.theme === theme) return;
+  el.classList.add("theme-switching");
+  el.dataset.theme = theme;
+  const clear = () => el.classList.remove("theme-switching");
+  requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(clear, 60)));
+  // Frames can be throttled while the window is hidden; never leave transitions
+  // switched off after the theme has been applied.
+  window.setTimeout(clear, 260);
+}
+
 /** Liquid glass tuning lives in settings; the CSS reads these three variables. */
 export function applyGlassVars(s: {
   glassBlur?: number;
@@ -380,9 +436,8 @@ export function applyGlassVars(s: {
   el.style.setProperty("--glass-filter-tile", `blur(${Math.round(b * 0.62)}px) saturate(170%) brightness(${br + 0.04})`);
   el.style.setProperty("--glass-filter-sheet", `blur(${Math.round(b * 1.28)}px) saturate(180%) brightness(${br - 0.08})`);
   el.style.setProperty("--glass-filter-control", `blur(${Math.round(b * 0.72)}px) saturate(170%) brightness(${br + 0.04})`);
-  // Force Chromium to re-evaluate backdrop-filter after the variable changes;
-  // otherwise the panels keep the old blur until the next repaint trigger.
-  void document.documentElement.offsetHeight;
+  // No forced reflow here: dragging a slider fires this on every input, and reading
+  // offsetHeight made Chromium lay the whole window out each time.
 }
 
 export const useStudio = create<StudioState>()((set, get) => ({
@@ -425,6 +480,26 @@ export const useStudio = create<StudioState>()((set, get) => ({
   tabs: [],
   activeTabId: "",
   thumbEpoch: 0,
+  confirm: null,
+  opProgress: null,
+  updateProgress: null,
+
+  askConfirm(options) {
+    // A second ask replaces the first: the old one resolves false so its await
+    // never hangs.
+    confirmResolve?.(false);
+    return new Promise<boolean>((resolve) => {
+      confirmResolve = resolve;
+      set({ confirm: options });
+    });
+  },
+
+  answerConfirm(ok) {
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    set({ confirm: null });
+    resolve?.(ok);
+  },
 
   nextId: (prefix) => uid(prefix),
 
@@ -699,7 +774,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
         tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, viewMode: next.viewMode, thumbSize: next.thumbSize } : t)),
       }));
     }
-    if (patch.theme) document.documentElement.dataset.theme = patch.theme;
+    if (patch.theme) applyTheme(document.documentElement, patch.theme);
     applyGlassVars(next);
     const api = get().api;
     if (api && isDesktop) {
@@ -848,9 +923,12 @@ export const useStudio = create<StudioState>()((set, get) => ({
     const { api, selection, listing } = get();
     if (!api || !selection.length) return;
     const names = listing.entries.filter((e) => selection.includes(e.path)).map((e) => e.name);
-    const ok = window.confirm(
-      `${selection.length}件をゴミ箱へ移動しますか？\n\n${names.slice(0, 8).join("\n")}${names.length > 8 ? `\n…他${names.length - 8}件` : ""}\n\nゴミ箱から復元できます。`,
-    );
+    const ok = await get().askConfirm({
+      title: `${selection.length}件をゴミ箱へ移動しますか？`,
+      items: names,
+      note: "ゴミ箱から復元できます。",
+      confirmLabel: "ゴミ箱へ移動",
+    });
     if (!ok) return;
     try {
       const results = await api.trash(selection);
@@ -862,12 +940,14 @@ export const useStudio = create<StudioState>()((set, get) => ({
           get().toast(`${results.length - failed.length}件をゴミ箱へ移動しました`, "success");
         }
         // Network drives / NAS have no Recycle Bin: offer a permanent delete explicitly.
-        const retry = window.confirm(
-          `${failed.length}件はゴミ箱へ移動できませんでした（ネットワークドライブなど、ゴミ箱が使えない場所です）。\n\n` +
-            `完全に削除しますか？この操作は元に戻せません。\n\n` +
-            failed.slice(0, 8).map((f) => basename(f.path)).join("\n") +
-            (failed.length > 8 ? `\n…他${failed.length - 8}件` : ""),
-        );
+        const retry = await get().askConfirm({
+          title: "完全に削除しますか？",
+          message: `${failed.length}件はゴミ箱へ移動できませんでした（ネットワークドライブなど、ゴミ箱が使えない場所です）。`,
+          items: failed.map((f) => basename(f.path)),
+          note: "この操作は元に戻せません。",
+          confirmLabel: "完全に削除",
+          danger: true,
+        });
         if (retry) {
           const deleted = await api.deletePaths(failed.map((f) => f.path));
           const deletedOk = deleted.filter((d) => d.ok).length;

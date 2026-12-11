@@ -427,6 +427,9 @@ export function createMockApi(): StudioApi {
     onUpdateStatus() {
       return () => {};
     },
+    onOpProgress() {
+      return () => {};
+    },
     onWinState() {
       return () => {};
     },

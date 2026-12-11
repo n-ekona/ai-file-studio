@@ -11,6 +11,15 @@ export interface DiskUsage {
   used: number;
 }
 
+export interface OpProgress {
+  kind: "move" | "copy" | "trash" | "delete" | string;
+  label?: string;
+  done: number;
+  total: number;
+  current?: string;
+  finished?: boolean;
+}
+
 export interface FolderSize {
   path: string;
   bytes: number;
@@ -134,6 +143,7 @@ export interface StudioApi {
 
   fileUrl(path: string): string;
   pathForFile(file: File): string;
+  onOpProgress(cb: (p: OpProgress) => void): () => void;
   onIndexProgress(cb: (p: { root?: string; indexed?: number; dirs?: number; done?: boolean }) => void): () => void;
   onAiProgress(cb: (p: { index?: number; total?: number; file?: string; provider?: string; model?: string }) => void): () => void;
   onDuplicateProgress(cb: (p: { processed: number; total: number }) => void): () => void;

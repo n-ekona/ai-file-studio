@@ -10,6 +10,7 @@ import { AIPanel } from "./components/AIPanel";
 import { ImageLightbox, PreviewPanel } from "./components/Preview";
 import { SettingsModal } from "./components/SettingsModal";
 import { Dialogs, Toasts } from "./components/Dialogs";
+import { ProgressDock } from "./components/ProgressDock";
 import { Icon } from "./components/icons";
 import { clamp } from "./lib/format";
 import { isDesktop } from "./lib/bridge";
@@ -115,6 +116,7 @@ export default function App() {
     if (!api || !isDesktop) return;
     const off = api.onUpdateStatus((s) => {
       const store = useStudio.getState();
+      useStudio.setState({ updateProgress: s });
       if (s.status === "available") store.toast(`新しいバージョン ${s.version ?? ""} が見つかりました。ダウンロード中…`, "info");
       else if (s.status === "downloaded") store.toast(`更新 ${s.version ?? ""} のダウンロードが完了しました。再起動で適用されます。`, "success");
       else if (s.status === "error") store.toast(`更新チェックに失敗しました: ${s.message ?? ""}`, "error");
@@ -133,9 +135,26 @@ export default function App() {
       useStudio.setState({ scanProgress: done ? null : p });
     });
     const offAi = api.onAiProgress((p) => useStudio.setState({ aiProgress: p, aiAnalyzing: p.file ? `解析中… ${(p.index ?? 0) + 1}/${p.total ?? 0}` : null }));
+    const offOp = api.onOpProgress((p) => {
+      if (p.finished) {
+        const finishedAt = Date.now();
+        useStudio.setState({
+          opProgress: { kind: p.kind, label: p.label ?? "", done: p.total, total: p.total, finished: true, finishedAt },
+        });
+        // Keep the "done" card for a moment, then hide it — unless a new one started.
+        window.setTimeout(() => {
+          if (useStudio.getState().opProgress?.finishedAt === finishedAt) useStudio.setState({ opProgress: null });
+        }, 2600);
+      } else {
+        useStudio.setState({
+          opProgress: { kind: p.kind, label: p.label ?? "", done: p.done, total: p.total, current: p.current },
+        });
+      }
+    });
     return () => {
       offIndex();
       offAi();
+      offOp();
     };
   }, [ready, settings.providerOrder]);
 
@@ -416,6 +435,7 @@ export default function App() {
       <SettingsModal />
       <Dialogs />
       <Toasts />
+      <ProgressDock />
       <ImageLightbox />
     </div>
   );

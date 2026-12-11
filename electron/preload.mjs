@@ -126,6 +126,7 @@ const api = {
     }
   },
 
+  onOpProgress: (cb) => on("op:progress", cb),
   onIndexProgress: (cb) => on("index:progress", cb),
   onAiProgress: (cb) => on("ai:progress", cb),
   onDuplicateProgress: (cb) => on("duplicates:progress", cb),

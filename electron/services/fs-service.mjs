@@ -529,7 +529,7 @@ function isInside(child, parent) {
   return fc === fp || fc.startsWith(fp.endsWith(path.sep) ? fp : fp + path.sep);
 }
 
-export async function transferPaths(paths, destDir, mode) {
+export async function transferPaths(paths, destDir, mode, onProgress) {
   const results = [];
   const destRoot = path.resolve(destDir);
   try {
@@ -537,7 +537,10 @@ export async function transferPaths(paths, destDir, mode) {
   } catch {
     throw new Error(`保存先が見つかりません: ${destDir}`);
   }
+  let index = 0;
   for (const raw of paths) {
+    index++;
+    onProgress?.({ kind: mode, done: index - 1, total: paths.length, current: raw });
     const src = path.resolve(raw);
     try {
       // Moving a folder into itself (or into one of its own subfolders) can never work
@@ -579,14 +582,17 @@ export async function transferPaths(paths, destDir, mode) {
     } catch (err) {
       results.push({ ok: false, src, error: friendlyFsError(err, src).message });
     }
+    onProgress?.({ kind: mode, done: index, total: paths.length, current: src });
   }
   return results;
 }
 
 /** Deleting never bypasses the Recycle Bin. */
-export async function trashPaths(paths, shell) {
+export async function trashPaths(paths, shell, onProgress) {
   const results = [];
-  for (const p of paths) {
+  for (let i = 0; i < paths.length; i++) {
+    const p = paths[i];
+    onProgress?.({ kind: "trash", done: i, total: paths.length, current: p });
     try {
       await shell.trashItem(p);
       invalidatePath(p);
@@ -594,6 +600,7 @@ export async function trashPaths(paths, shell) {
     } catch (err) {
       results.push({ ok: false, path: p, error: friendlyFsError(err, p).message });
     }
+    onProgress?.({ kind: "trash", done: i + 1, total: paths.length, current: p });
   }
   return results;
 }
@@ -602,9 +609,11 @@ export async function trashPaths(paths, shell) {
  * Permanent delete, only used as an explicit fallback when the Recycle Bin is not
  * available (network drives / NAS have no trash). Always confirm in the UI first.
  */
-export async function deletePaths(paths) {
+export async function deletePaths(paths, onProgress) {
   const results = [];
-  for (const p of paths) {
+  for (let i = 0; i < paths.length; i++) {
+    const p = paths[i];
+    onProgress?.({ kind: "delete", done: i, total: paths.length, current: p });
     try {
       await fsp.rm(p, { recursive: true, force: false });
       invalidatePath(p);
@@ -612,6 +621,7 @@ export async function deletePaths(paths) {
     } catch (err) {
       results.push({ ok: false, path: p, error: friendlyFsError(err, p).message });
     }
+    onProgress?.({ kind: "delete", done: i + 1, total: paths.length, current: p });
   }
   return results;
 }
