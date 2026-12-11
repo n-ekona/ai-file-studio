@@ -1087,9 +1087,14 @@ function createWindow() {
       posTimer = null;
       if (win.isDestroyed()) return;
       try {
-        const [x, y] = win.getPosition();
-        const d = screen.getPrimaryDisplay();
-        send("window:pos", { x, y, sw: d.bounds.width, sh: d.bounds.height });
+        const cb = win.getContentBounds();
+        const d = screen.getDisplayMatching(cb);
+        send("window:pos", {
+          x: cb.x - d.bounds.x,
+          y: cb.y - d.bounds.y,
+          sw: d.bounds.width,
+          sh: d.bounds.height,
+        });
       } catch {
         /* best-effort */
       }
