@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.14",
+    date: "2026-12-11",
+    notes: [
+      "リキッドグラスの背景を Windows アクリル（実デスクトップ）表示に変更し、壁紙スライスのズレを解消",
+    ],
+  },
+  {
     version: "0.3.13",
     date: "2026-12-11",
     notes: [

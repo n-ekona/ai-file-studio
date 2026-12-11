@@ -1145,28 +1145,13 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"] body::before {
   content: "";
   position: fixed;
-  /* The blur fades the edges; the negative inset keeps them off screen. The inset
-     is fixed (not tied to the blur radius) so changing the blur slider no longer
-     re-fits the wallpaper and makes the backdrop jump or stretch. */
-  /* Align the backdrop to the desktop so moving the window shows a different slice
-     of the wallpaper in real time (parallax). The element is sized to the screen
-     and shifted by the (negative) window position; the blur margin keeps the
-     edges from sampling empty space. */
-  left: calc(-1 * var(--glass-win-x, 0) * 1px - 240px);
-  top: calc(-1 * var(--glass-win-y, 0) * 1px - 240px);
-  width: calc(var(--glass-screen-w, 1920px) + 480px);
-  height: calc(var(--glass-screen-h, 1080px) + 480px);
+  inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-color: #0f141b;
-  background-image: var(--glass-wallpaper,
-    radial-gradient(900px 700px at 18% 12%, rgba(64, 132, 255, 0.40), transparent 65%),
-    radial-gradient(800px 650px at 82% 78%, rgba(168, 96, 255, 0.32), transparent 62%),
-    radial-gradient(700px 600px at 70% 10%, rgba(0, 200, 190, 0.20), transparent 60%),
-    linear-gradient(160deg, #101722, #1b2433 55%, #0c1016));
-  background-size: cover;
-  background-position: center;
-  filter: blur(var(--glass-blur)) saturate(165%) brightness(var(--glass-bright));
+  /* Let Windows acrylic (the real desktop behind the window) show through. A
+     light uniform tint keeps text readable without misaligning a wallpaper
+     slice over the live desktop. */
+  background-color: rgba(15, 20, 27, 0.28);
 }
 
 /* Only a thin scrim: readable text, backdrop still visible. */
