@@ -47,6 +47,7 @@ export interface StudioApi {
   winClose(): Promise<boolean>;
   winState(): Promise<{ maximized: boolean; fullscreen: boolean }>;
   onWinState(cb: (s: { maximized: boolean; fullscreen: boolean }) => void): () => void;
+  onWindowPos(cb: (s: { x: number; y: number; sw: number; sh: number }) => void): () => void;
 
   list(path: string, options?: Record<string, unknown>): Promise<DirListing>;
   listRoots(roots: string[], options?: Record<string, unknown>): Promise<DirListing>;

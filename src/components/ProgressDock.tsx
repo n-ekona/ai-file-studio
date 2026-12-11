@@ -10,7 +10,7 @@ export function ProgressDock() {
   const update = useStudio((s) => s.updateProgress);
 
   const updateVisible =
-    update && ["checking", "available", "downloading", "downloaded"].includes(update.status);
+    update && ["checking", "available", "downloading", "downloaded", "not-available"].includes(update.status);
   if (!op && !updateVisible) return null;
 
   return (
@@ -26,7 +26,9 @@ export function ProgressDock() {
                   ? `更新 ${update.version ?? ""} を準備しています…`
                   : update.status === "downloaded"
                     ? `更新 ${update.version ?? ""} の準備ができました`
-                    : `更新 ${update.version ?? ""} をダウンロード中`}
+                    : update.status === "not-available"
+                      ? "最新バージョンです"
+                      : `更新 ${update.version ?? ""} をダウンロード中`}
             </span>
             {update.status === "downloading" ? (
               <span className="progress-value">{update.percent ?? 0}%</span>

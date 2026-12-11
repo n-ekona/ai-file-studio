@@ -433,6 +433,9 @@ export function createMockApi(): StudioApi {
     onWinState() {
       return () => {};
     },
+    onWindowPos() {
+      return () => {};
+    },
 
     async openDataDir() {
       return true;

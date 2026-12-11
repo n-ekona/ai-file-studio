@@ -469,7 +469,9 @@ export function SettingsModal() {
                         const res = await api.checkUpdate();
                         if (res.status === "dev") useStudio.getState().toast(res.message || "開発モードです", "info");
                         else if (res.status === "error") useStudio.getState().toast(res.message || "更新チェックに失敗しました", "error");
-                        else useStudio.getState().toast("更新を確認しました", "info");
+                        else if (res.version && res.version !== boot?.version)
+                          useStudio.getState().toast(`更新 ${res.version} が利用可能です`, "info");
+                        else useStudio.getState().toast("最新バージョンです", "info");
                       } catch (err) {
                         useStudio.getState().toast((err as Error).message, "error");
                       }

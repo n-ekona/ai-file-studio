@@ -99,9 +99,20 @@ export default function App() {
       if (alive) applyWallpaper();
     };
     window.addEventListener("focus", onFocus);
+    // Track the window's screen position so the glass backdrop follows the desktop
+    // (parallax) instead of staying centered in the window.
+    const offPos = api.onWindowPos?.((p) => {
+      if (!alive) return;
+      const el = document.documentElement;
+      el.style.setProperty("--glass-win-x", String(p.x));
+      el.style.setProperty("--glass-win-y", String(p.y));
+      el.style.setProperty("--glass-screen-w", `${p.sw}px`);
+      el.style.setProperty("--glass-screen-h", `${p.sh}px`);
+    });
     return () => {
       alive = false;
       window.removeEventListener("focus", onFocus);
+      if (offPos) offPos();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [ready, settings.theme]);

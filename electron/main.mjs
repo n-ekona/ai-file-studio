@@ -1077,6 +1077,30 @@ function createWindow() {
     saveWindowState(win);
   });
 
+  // Send the window's screen position so the glass backdrop can be aligned to the
+  // desktop (parallax): moving the window then shows a different slice of the
+  // wallpaper in real time.
+  let posTimer = null;
+  const sendWindowPos = () => {
+    if (posTimer) return;
+    posTimer = setTimeout(() => {
+      posTimer = null;
+      if (win.isDestroyed()) return;
+      try {
+        const [x, y] = win.getPosition();
+        const d = screen.getPrimaryDisplay();
+        send("window:pos", { x, y, sw: d.bounds.width, sh: d.bounds.height });
+      } catch {
+        /* best-effort */
+      }
+    }, 16);
+  };
+  win.on("move", sendWindowPos);
+  win.on("resize", sendWindowPos);
+  win.once("ready-to-show", () => {
+    setTimeout(sendWindowPos, 0);
+  });
+
   const pushWinState = () =>
     send("win:state", { maximized: win.isMaximized(), fullscreen: win.isFullScreen() });
   win.on("maximize", pushWinState);

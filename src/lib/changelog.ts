@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.10",
+    date: "2026-12-12",
+    notes: [
+      "更新チェックで最新バージョンのときは「最新バージョンです」と表示",
+      "リキッドグラスの背景をウィンドウ移動にリアルタイム追従",
+    ],
+  },
+  {
     version: "0.3.9",
     date: "2026-12-12",
     notes: [

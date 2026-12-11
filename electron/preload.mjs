@@ -55,6 +55,7 @@ const api = {
   winClose: () => call("win:close"),
   winState: () => call("win:state"),
   onWinState: (cb) => on("win:state", cb),
+  onWindowPos: (cb) => on("window:pos", cb),
 
   list: (path, options) => call("fs:list", { path, options }),
   listRoots: (roots, options) => call("fs:listRoots", { roots, options }),
