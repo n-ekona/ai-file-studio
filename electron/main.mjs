@@ -1162,7 +1162,30 @@ app.whenReady().then(async () => {
     autoUpdater.on("update-not-available", (info) => send("update:status", { status: "not-available", version: info?.version }));
     autoUpdater.on("download-progress", (p) => send("update:status", { status: "downloading", percent: Math.round(p?.percent || 0) }));
     autoUpdater.on("update-downloaded", (info) => send("update:status", { status: "downloaded", version: info?.version }));
-    autoUpdater.on("error", (err) => send("update:status", { status: "error", message: err?.message || String(err) }));
+    let downloadRetried = false;
+    autoUpdater.on("error", (err) => {
+      const msg = err?.message || String(err);
+      // A 404 or a stale cache entry during download must not strand the user on the
+      // old version. Clear the HTTP cache and retry the download once.
+      if (!downloadRetried && /Cannot download|status 404|404/.test(msg)) {
+        downloadRetried = true;
+        void (async () => {
+          try {
+            await session.defaultSession.clearCache();
+          } catch {
+            /* best-effort */
+          }
+          await new Promise((r) => setTimeout(r, 2000));
+          try {
+            await autoUpdater.downloadUpdate();
+          } catch (e) {
+            send("update:status", { status: "error", message: (e?.message || String(e)) });
+          }
+        })();
+        return;
+      }
+      send("update:status", { status: "error", message: msg });
+    });
     // Delay the first check so startup is not blocked.
     setTimeout(() => {
       checkForUpdates("startup").catch(() => {

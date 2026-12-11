@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.8",
+    date: "2026-12-12",
+    notes: [
+      "更新のダウンロードが 404 のときにキャッシュを消して再試行",
+    ],
+  },
+  {
     version: "0.3.7",
     date: "2026-12-12",
     notes: [
