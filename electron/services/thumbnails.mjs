@@ -45,7 +45,7 @@ export class ThumbnailService {
       }
     }
     if (this.inflight.has(key)) return this.inflight.get(key);
-    const promise = this.enqueue(() => this.generate(filePath, key, px));
+    const promise = this.enqueue(() => this.generate(filePath, key, px, size));
     this.inflight.set(key, promise);
     try {
       return await promise;
@@ -80,7 +80,15 @@ export class ThumbnailService {
    * returning the old preview. Decode still images ourselves and only ask the Shell
    * provider for video/PDF covers (where there is no other source for the first frame).
    */
-  async imageFromFile(filePath, px) {
+  async imageFromFile(filePath, px, size = 0) {
+    // Large images are expensive to fully decode; let the Shell provider (which
+    // is native and caches) handle them to keep thumbnail generation light.
+    if (size > 2 * 1024 * 1024) {
+      try {
+        const img = nativeImage.createThumbnailFromPath(filePath, { width: px, height: px });
+        if (img && !img.isEmpty()) return img;
+      } catch { /* fall through */ }
+    }
     if (IMAGE_EXT.has(path.extname(filePath).toLowerCase())) {
       try {
         const img = nativeImage.createFromPath(filePath);
@@ -107,16 +115,16 @@ export class ThumbnailService {
     });
   }
 
-  async generate(filePath, key, px) {
+  async generate(filePath, key, px, size = 0) {
     await this.ensureDir();
-    const image = await this.imageFromFile(filePath, px);
+    const image = await this.imageFromFile(filePath, px, size);
     if (!image || image.isEmpty()) {
       const err = new Error("サムネイルを生成できませんでした");
       err.code = "THUMB_FAILED";
       throw err;
     }
     const dest = this.fileFor(key);
-    const data = image.toJPEG(82);
+    const data = image.toJPEG(75);
     await fsp.writeFile(`${dest}.tmp`, data);
     await fsp.rename(`${dest}.tmp`, dest);
     return { key, path: dest, cached: false, width: image.getSize().width };

@@ -1102,6 +1102,13 @@ function createWindow() {
   };
   win.on("move", sendWindowPos);
   win.on("resize", sendWindowPos);
+  // Fullscreen / maximize transitions do not always emit a plain "resize", so
+  // re-send the position there too; otherwise the glass backdrop keeps stale
+  // coordinates (or never recovers) after toggling fullscreen.
+  win.on("maximize", sendWindowPos);
+  win.on("unmaximize", () => { sendWindowPos(); try { win.focus(); } catch {} });
+  win.on("enter-full-screen", sendWindowPos);
+  win.on("leave-full-screen", () => { sendWindowPos(); try { win.focus(); } catch {} });
   win.once("ready-to-show", () => {
     setTimeout(sendWindowPos, 0);
   });
