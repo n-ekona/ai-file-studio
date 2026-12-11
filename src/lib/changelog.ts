@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.5",
+    date: "2026-12-12",
+    notes: [
+      "PDFのサムネイルが出ない問題を修正（pdf.js を画面側のスレッドで実行）",
+      "PDFの描画が8秒を超えたら Windows のサムネイルに切り替える",
+    ],
+  },
+  {
     version: "0.3.4",
     date: "2026-12-12",
     notes: [

@@ -3,21 +3,30 @@
 // in the renderer instead and draws page 1 to a small JPEG, which works
 // everywhere the PDF preview itself works.
 import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+// The packaged app loads the page from file://, and Chromium refuses to start a
+// worker from a file:// URL. pdf.js then never finishes and the tile falls back
+// to the Shell, which has no PDF provider on many machines. Handing pdf.js its
+// worker code as a normal module makes it run on the main thread instead, so no
+// worker is created at all.
+import * as pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
 
-GlobalWorkerOptions.workerSrc = workerUrl;
+(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
+GlobalWorkerOptions.workerSrc = "";
 
 const cache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 // Each entry is a JPEG data URL (tens of KB) and the source PDF stays open while
 // it renders. Keep only the tiles that were seen recently.
 const CACHE_MAX = 80;
+// A damaged PDF must not keep a tile empty forever: give up and let the Shell try.
+const RENDER_TIMEOUT = 8000;
 
 async function render(fileUrl: string, px: number): Promise<string> {
   const res = await fetch(fileUrl);
   if (!res.ok) throw new Error("PDFを読み込めませんでした");
   const data = new Uint8Array(await res.arrayBuffer());
-  const doc = await getDocument({ data }).promise;
+  const task = getDocument({ data });
+  const doc = await task.promise;
   try {
     const page = await doc.getPage(1);
     const base = page.getViewport({ scale: 1 });
@@ -34,7 +43,7 @@ async function render(fileUrl: string, px: number): Promise<string> {
     page.cleanup();
     return canvas.toDataURL("image/jpeg", 0.82);
   } finally {
-    void doc.loadingTask.destroy();
+    void task.destroy();
   }
 }
 
@@ -44,7 +53,12 @@ export function pdfThumb(fileUrl: string, key: string, px: number): Promise<stri
   if (hit) return Promise.resolve(hit);
   let req = inflight.get(key);
   if (!req) {
-    req = render(fileUrl, px)
+    req = Promise.race([
+      render(fileUrl, px),
+      new Promise<string>((_, reject) => {
+        window.setTimeout(() => reject(new Error("PDFの描画がタイムアウトしました")), RENDER_TIMEOUT);
+      }),
+    ])
       .then((url) => {
         cache.set(key, url);
         while (cache.size > CACHE_MAX) {
