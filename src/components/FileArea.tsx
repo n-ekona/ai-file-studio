@@ -13,6 +13,20 @@ const thumbInflight = new Map<string, Promise<string>>();
 const folderPreviewCache = new Map<string, { at: number; urls: string[] }>();
 const folderPreviewInflight = new Map<string, Promise<string[]>>();
 const FOLDER_PREVIEW_TTL = 120_000;
+// Only the tiles near the viewport keep a preview: scrolling a big folder must not
+// grow these maps (and the JPEG thumbnails they hold) for the whole session.
+const THUMB_CACHE_MAX = 240;
+const FOLDER_PREVIEW_CACHE_MAX = 60;
+
+/** Insert into a Map and drop the oldest keys past `max` (simple FIFO, no timers). */
+function capSet<K, V>(map: Map<K, V>, key: K, value: V, max: number) {
+  map.set(key, value);
+  while (map.size > max) {
+    const oldest = map.keys().next().value as K | undefined;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 /** A global marker while a drag runs, so every tile shows the grabbing cursor. */
 const markDragCursor = (on: boolean) => {
@@ -46,7 +60,7 @@ function useFolderPreview(entry: FileEntry) {
     }
     req
       .then((next) => {
-        folderPreviewCache.set(cacheKey, { at: Date.now(), urls: next });
+        capSet(folderPreviewCache, cacheKey, { at: Date.now(), urls: next }, FOLDER_PREVIEW_CACHE_MAX);
         if (alive) setUrls(next);
       })
       .finally(() => folderPreviewInflight.delete(cacheKey));
@@ -95,7 +109,7 @@ function useThumb(entry: FileEntry) {
     }
     req
       .then((u) => {
-        if (u) thumbCache.set(key, u);
+        if (u) capSet(thumbCache, key, u, THUMB_CACHE_MAX);
         if (alive) setUrl(u || null);
       })
       .finally(() => thumbInflight.delete(key));
@@ -741,7 +755,10 @@ export function FileArea() {
                 style={{
                   top: row.index * rowH,
                   height: rowH,
-                  gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                  // Fixed columns: a 1fr grid stretched each tile wider than the
+                  // thumbnail height, so the previews looked like wide strips.
+                  gridTemplateColumns: `repeat(${cols}, ${cell}px)`,
+                  justifyContent: "center",
                   gap: `${gap}px`,
                 }}
               >

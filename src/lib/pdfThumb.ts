@@ -9,6 +9,9 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 const cache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
+// Each entry is a JPEG data URL (tens of KB) and the source PDF stays open while
+// it renders. Keep only the tiles that were seen recently.
+const CACHE_MAX = 80;
 
 async function render(fileUrl: string, px: number): Promise<string> {
   const res = await fetch(fileUrl);
@@ -44,6 +47,11 @@ export function pdfThumb(fileUrl: string, key: string, px: number): Promise<stri
     req = render(fileUrl, px)
       .then((url) => {
         cache.set(key, url);
+        while (cache.size > CACHE_MAX) {
+          const oldest = cache.keys().next().value as string | undefined;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
         return url;
       })
       .finally(() => inflight.delete(key));

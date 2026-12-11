@@ -554,8 +554,8 @@ function registerIpc() {
         const img = nativeImage.createFromPath(file);
         if (img && !img.isEmpty()) {
           const { width } = img.getSize();
-          // 4K wallpapers are big; 2560 wide is plenty for a blurred backdrop.
-          const sized = width > 2560 ? img.resize({ width: 2560, quality: "good" }) : img;
+          // The backdrop is blurred, so 1920 wide is plenty and keeps the copy small.
+          const sized = width > 1920 ? img.resize({ width: 1920, quality: "good" }) : img;
           wallpaperCache = `data:image/jpeg;base64,${sized.toJPEG(82).toString("base64")}`;
         }
       }

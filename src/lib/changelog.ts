@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.3",
+    date: "2026-12-12",
+    notes: [
+      "サムネイルが横長に伸びて1行の件数が減る問題を修正（列をサムネイルサイズの固定幅に）",
+      "メモリ対策として、サムネイルやプレビューなど各キャッシュに上限を設定",
+      "リキッドグラス用の壁紙を1920pxに縮小",
+    ],
+  },
+  {
     version: "0.3.2",
     date: "2026-12-11",
     notes: [

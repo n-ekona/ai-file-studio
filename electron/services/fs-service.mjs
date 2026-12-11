@@ -24,6 +24,20 @@ const statCache = new Map();
 const rootsCache = new Map();
 const NAME_TTL = 4000;
 const STAT_TTL = 60_000;
+// A long session walks through many folders. Without a cap these maps keep every
+// name and stat of every visited folder in RAM until the app quits.
+const NAME_CACHE_MAX = 24;
+const STAT_CACHE_MAX = 8000;
+const ROOTS_CACHE_MAX = 6;
+
+function capSet(map, key, value, max) {
+  map.set(key, value);
+  while (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 export function invalidatePath(target) {
   const dir = path.dirname(target);
@@ -44,7 +58,7 @@ async function readNames(dir) {
   if (hit && Date.now() - hit.at < NAME_TTL) return hit.names;
   const dirents = await fsp.readdir(dir, { withFileTypes: true });
   const names = dirents.map((d) => ({ name: d.name, isDir: d.isDirectory() }));
-  nameCache.set(dir, { at: Date.now(), names });
+  capSet(nameCache, dir, { at: Date.now(), names }, NAME_CACHE_MAX);
   return names;
 }
 
@@ -82,7 +96,7 @@ async function statOne(dir, name, isDirHint) {
       error: err.code === "EACCES" ? "アクセス権限がありません" : "読み取れませんでした",
     };
   }
-  statCache.set(full, { at: Date.now(), entry });
+  capSet(statCache, full, { at: Date.now(), entry }, STAT_CACHE_MAX);
   return entry;
 }
 
@@ -231,7 +245,7 @@ export async function listRoots(roots, opts = {}) {
     rows = lists.flat();
     sortNameRows(rows, sort, order);
     if (rootsCache.size > 6) rootsCache.clear();
-    rootsCache.set(key, { at: Date.now(), rows });
+    capSet(rootsCache, key, { at: Date.now(), rows }, ROOTS_CACHE_MAX);
   }
   const slice = rows.slice(offset, offset + limit);
   const entries = await mapPool(slice, 48, async (row) => {
