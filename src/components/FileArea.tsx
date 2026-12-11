@@ -6,6 +6,7 @@ import { Icon, KIND_GLYPH } from "./icons";
 import { useMediaMeta } from "../lib/useMediaMeta";
 import { useAudioPeaks } from "../lib/useAudioPeaks";
 import { isDesktop } from "../lib/bridge";
+import { pdfThumb } from "../lib/pdfThumb";
 
 const thumbCache = new Map<string, string>();
 const thumbInflight = new Map<string, Promise<string>>();
@@ -78,12 +79,18 @@ function useThumb(entry: FileEntry) {
     let alive = true;
     let req = thumbInflight.get(key);
     if (!req) {
-      req = api
-        .thumb(entry.path, { mtime: entry.mtime, size: entry.size, px, force: epoch > 0 })
-        // The cache file keeps its name when a file is overwritten; version the URL so
-        // a reload really re-decodes the new thumbnail.
-        .then((r) => `${api.fileUrl(r.path)}&v=${entry.mtime}`)
-        .catch(() => "");
+      const shell = () =>
+        api
+          .thumb(entry.path, { mtime: entry.mtime, size: entry.size, px, force: epoch > 0 })
+          // The cache file keeps its name when a file is overwritten; version the URL so
+          // a reload really re-decodes the new thumbnail.
+          .then((r) => `${api.fileUrl(r.path)}&v=${entry.mtime}`);
+      // The Windows Shell has no PDF thumbnail provider on every machine, so the
+      // first page is drawn with pdf.js. The Shell stays as the fallback.
+      req = (entry.ext === "pdf"
+        ? pdfThumb(api.fileUrl(entry.path), key, px).catch(shell)
+        : shell()
+      ).catch(() => "");
       thumbInflight.set(key, req);
     }
     req
@@ -245,7 +252,13 @@ function FileCard({
             <span className="folder-tile-name">{entry.name}</span>
           </div>
         ) : thumb ? (
-          <img src={thumb} alt="" loading="lazy" draggable={false} />
+          <img
+            src={thumb}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            className={entry.ext === "pdf" ? "pdf-page" : undefined}
+          />
         ) : entry.kind === "audio" ? (
           <div className="audio-tile">
             <AudioMini entry={entry} height={Math.max(40, thumbSize * 0.42)} />

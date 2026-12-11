@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.2",
+    date: "2026-12-11",
+    notes: [
+      "PDFのサムネイルをpdf.jsで描画（WindowsにPDFのサムネイル機能がないPCでも先頭ページを表示）",
+      "リキッドグラスで背景の壁紙を実際にぼかすように修正（ぼかし・明るさ・背景の透明度が効く）",
+      "更新チェックが失敗したらHTTPキャッシュを消して一度やり直し、内容をログに残す",
+    ],
+  },
+  {
     version: "0.3.1",
     date: "2026-12-10",
     notes: [

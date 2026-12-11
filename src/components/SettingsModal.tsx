@@ -504,7 +504,7 @@ export function SettingsModal() {
               <div className="field glass-tuning">
                 <span>リキッドグラスの調整</span>
                 <label className="field">
-                  <span title="ガラスがにじむ強さを変えます。デスクトップのぼかし半径は Windows が決めます。">
+                  <span title="背景（デスクトップの壁紙）のぼかしの強さを変えます。">
                     ぼかし（にじみ）: {settings.glassBlur ?? 36}
                   </span>
                   <input
@@ -528,7 +528,7 @@ export function SettingsModal() {
                   />
                 </label>
                 <label className="field">
-                  <span title="100% でガラスの膜を消し、デスクトップをそのまま見せます。">
+                  <span title="100% でガラスの膜を消し、背景の壁紙をそのまま見せます。">
                     背景の透明度: {settings.glassClear ?? 0}%
                   </span>
                   <input

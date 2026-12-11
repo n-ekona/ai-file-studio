@@ -59,6 +59,33 @@ export default function App() {
     void useStudio.getState().init();
   }, []);
 
+  // The glass theme blurs a real backdrop: Windows acrylic cannot reach the client
+  // area without a transparent window, so the desktop wallpaper is painted in the
+  // page and the CSS filter blurs it.
+  useEffect(() => {
+    if (!ready || !isDesktop || settings.theme !== "glass") return;
+    const api = useStudio.getState().api;
+    if (!api) return;
+    let alive = true;
+    let objectUrl: string | null = null;
+    void api
+      .wallpaper()
+      .then(async (url) => {
+        if (!alive || !url) return;
+        // A blob URL keeps the (large) data URL out of the CSS variable.
+        objectUrl = URL.createObjectURL(await (await fetch(url)).blob());
+        if (!alive) return;
+        document.documentElement.style.setProperty("--glass-wallpaper", `url("${objectUrl}")`);
+      })
+      .catch(() => {
+        /* keep the CSS gradient fallback */
+      });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [ready, settings.theme]);
+
   useEffect(() => {
     setLeftW(settings.sidebarWidth);
   }, [settings.sidebarWidth]);

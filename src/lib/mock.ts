@@ -518,6 +518,9 @@ export function createMockApi(): StudioApi {
     async clearFsCache() {
       return true;
     },
+    async wallpaper() {
+      return null;
+    },
     async copyText(text) {
       try {
         await navigator.clipboard?.writeText(text);

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, screen, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell } from "electron";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { autoUpdater } = require("electron-updater");
@@ -8,7 +8,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import os from "node:os";
 
 import { StudioDb } from "./services/db.mjs";
@@ -532,6 +532,39 @@ function registerIpc() {
   });
   handle("fs:hash", async (args) => fsSvc.hashFile(args.path));
 
+  // The liquid glass backdrop. Windows acrylic cannot blur behind the client area
+  // unless the window is transparent, and a transparent window loses resize/snap,
+  // so the renderer paints the desktop wallpaper itself and blurs it with CSS.
+  let wallpaperCache;
+  handle("desk:wallpaper", async () => {
+    if (wallpaperCache !== undefined) return wallpaperCache;
+    wallpaperCache = null;
+    try {
+      const out = await new Promise((resolve, reject) => {
+        execFile(
+          "reg",
+          ["query", "HKCU\\Control Panel\\Desktop", "/v", "WallPaper"],
+          { windowsHide: true },
+          (err, stdout) => (err ? reject(err) : resolve(stdout)),
+        );
+      });
+      const m = /WallPaper\s+REG_SZ\s+(.+)/.exec(String(out));
+      const file = m?.[1]?.trim();
+      if (file && fs.existsSync(file)) {
+        const img = nativeImage.createFromPath(file);
+        if (img && !img.isEmpty()) {
+          const { width } = img.getSize();
+          // 4K wallpapers are big; 2560 wide is plenty for a blurred backdrop.
+          const sized = width > 2560 ? img.resize({ width: 2560, quality: "good" }) : img;
+          wallpaperCache = `data:image/jpeg;base64,${sized.toJPEG(82).toString("base64")}`;
+        }
+      }
+    } catch {
+      /* no wallpaper readable: the renderer keeps its gradient fallback */
+    }
+    return wallpaperCache;
+  });
+
   // --- thumbnails ------------------------------------------------------------
   handle("thumb:get", async (args) => services.thumbs.get(args.path, args.options || {}));
   // A folder tile shows a few thumbnails of its contents without opening it.
@@ -807,10 +840,31 @@ function registerIpc() {
   }));
 
   // --- auto update -----------------------------------------------------------
+  // A 404 or a timeout can be served from the HTTP cache long after GitHub has
+  // the release page, so a failed check retries once with a clean cache.
+  async function checkForUpdates(reason) {
+    try {
+      return await autoUpdater.checkForUpdates();
+    } catch (err) {
+      await appendLog("update.log", `${new Date().toISOString()} check failed (${reason}): ${err?.message || err}`);
+      try {
+        await session.defaultSession.clearCache();
+      } catch {
+        /* cache clear is best-effort */
+      }
+      try {
+        return await autoUpdater.checkForUpdates();
+      } catch (err2) {
+        await appendLog("update.log", `${new Date().toISOString()} check failed after cache clear: ${err2?.message || err2}`);
+        throw err2;
+      }
+    }
+  }
+
   handle("app:checkUpdate", async () => {
     if (!app.isPackaged) return { status: "dev", message: "開発モードでは更新チェックは無効です" };
     try {
-      const res = await autoUpdater.checkForUpdates();
+      const res = await checkForUpdates("manual");
       return { status: "checked", version: res?.updateInfo?.version || null };
     } catch (err) {
       return { status: "error", message: err?.message || String(err) };
@@ -1095,8 +1149,8 @@ app.whenReady().then(async () => {
     autoUpdater.on("error", (err) => send("update:status", { status: "error", message: err?.message || String(err) }));
     // Delay the first check so startup is not blocked.
     setTimeout(() => {
-      autoUpdater.checkForUpdates().catch((err) => {
-        void appendLog("update.log", `check failed: ${err?.message || err}`);
+      checkForUpdates("startup").catch(() => {
+        /* the failure is already in update.log and reaches the UI as an event */
       });
     }, 15000);
   }

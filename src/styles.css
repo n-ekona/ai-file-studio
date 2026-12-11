@@ -445,6 +445,8 @@ body[data-dragging] .details-item { cursor: grabbing; }
 }
 [data-theme="light"] .card-thumb { background: linear-gradient(135deg, #eef2f8, #e2e8f2); }
 .card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* A PDF page keeps its own shape: show the whole first page instead of cropping it. */
+.card-thumb img.pdf-page { object-fit: contain; background: #fff; padding: 5px; box-sizing: border-box; }
 .folder-tile {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   color: var(--amber); width: 100%; padding: 6px; text-align: center;
@@ -1054,8 +1056,31 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"],
 [data-theme="glass"] body { background: transparent; }
 
-/* Only a thin scrim: readable text, desktop still visible. */
+/* Backdrop: the desktop wallpaper, painted in the page and blurred with CSS.
+   Windows acrylic cannot blur behind the client area unless the window is
+   transparent, and a transparent window loses resize and Aero Snap, so the glass
+   theme makes its own backdrop. Without a readable wallpaper the gradient below
+   still gives the blur slider something to work on. */
 [data-theme="glass"] body::before {
+  content: "";
+  position: fixed;
+  /* The blur fades the edges; the negative inset keeps them off screen. */
+  inset: calc(var(--glass-blur) * -3);
+  z-index: 0;
+  pointer-events: none;
+  background-color: #0f141b;
+  background-image: var(--glass-wallpaper,
+    radial-gradient(900px 700px at 18% 12%, rgba(64, 132, 255, 0.40), transparent 65%),
+    radial-gradient(800px 650px at 82% 78%, rgba(168, 96, 255, 0.32), transparent 62%),
+    radial-gradient(700px 600px at 70% 10%, rgba(0, 200, 190, 0.20), transparent 60%),
+    linear-gradient(160deg, #101722, #1b2433 55%, #0c1016));
+  background-size: cover;
+  background-position: center;
+  filter: blur(var(--glass-blur)) saturate(165%) brightness(var(--glass-bright));
+}
+
+/* Only a thin scrim: readable text, backdrop still visible. */
+[data-theme="glass"] body::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -1065,7 +1090,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
     linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-haze) * 0.16 * var(--glass-veil))), rgba(255, 255, 255, calc(var(--glass-haze) * 0.05 * var(--glass-veil)))),
     linear-gradient(180deg, rgba(0, 0, 0, calc(0.05 + (1 - var(--glass-veil)) * 0.10)), rgba(0, 0, 0, calc(0.18 + (1 - var(--glass-veil)) * 0.14)));
 }
-[data-theme="glass"][data-window="inactive"] body::before {
+[data-theme="glass"][data-window="inactive"] body::after {
   /* Keep the glass clear even when the window loses focus: darkening it made the
      whole backdrop look like the liquid glass had been turned off. */
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.18));

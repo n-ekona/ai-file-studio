@@ -368,8 +368,8 @@ export function applyGlassVars(s: {
   el.style.setProperty("--glass-blur", `${b}px`);
   el.style.setProperty("--glass-bright", String(br));
   el.style.setProperty("--glass-shine", String(sh));
-  // Windows fixes the acrylic blur radius, so the blur slider cannot change the
-  // desktop blur directly. It drives the visible frost of the glass instead.
+  // The haze is the frost the panels paint over the backdrop; the blur slider
+  // also drives the real CSS blur of the wallpaper layer in styles.css.
   el.style.setProperty("--glass-haze", (0.10 + (b / 80) * 0.62).toFixed(3));
   // 背景の透明度: 100% removes the glass veil, so the desktop shows through.
   el.style.setProperty("--glass-veil", ((100 - clear) / 100).toFixed(3));

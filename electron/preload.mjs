@@ -76,6 +76,8 @@ const api = {
   clearFsCache: () => call("fs:clearCache"),
   hash: (path) => call("fs:hash", { path }),
 
+  wallpaper: () => call("desk:wallpaper"),
+
   thumb: (path, options) => call("thumb:get", { path, options }),
   folderPreview: (path, options) => call("fs:folderPreview", { path, options }),
   clearThumbs: () => call("thumb:clear"),

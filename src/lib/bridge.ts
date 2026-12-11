@@ -59,6 +59,8 @@ export interface StudioApi {
   revealPath(path: string): Promise<boolean>;
   readText(path: string): Promise<{ text: string; truncated: boolean; size: number }>;
   copyText(text: string): Promise<boolean>;
+  /** Desktop wallpaper as a data URL (glass backdrop); null when unreadable. */
+  wallpaper(): Promise<string | null>;
   clearFsCache(): Promise<boolean>;
   hash(path: string): Promise<string>;
 
