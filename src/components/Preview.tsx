@@ -408,6 +408,7 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
 function TextPreview({ entry }: { entry: FileEntry }) {
   const api = useStudio((s) => s.api)!;
   const [state, setState] = useState<{ text: string; truncated: boolean; error?: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
     let alive = true;
     setState(null);
@@ -424,7 +425,6 @@ function TextPreview({ entry }: { entry: FileEntry }) {
   if (state.error) return <div className="media-error">{state.error}</div>;
 
   const lines = state.text.split("\n");
-  const [copied, setCopied] = useState(false);
   const copy = async () => { try { await navigator.clipboard.writeText(state.text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* */ } };
   return (
     <div className="text-preview">

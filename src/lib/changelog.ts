@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.19",
+    date: "2026-12-12",
+    notes: [
+      "テキストファイルを開くと画面が空白になる問題を修正",
+      "タブ切り替え時にリキッドグラスが消える問題を修正",
+    ],
+  },
+  {
     version: "0.3.18",
     date: "2026-12-12",
     notes: [

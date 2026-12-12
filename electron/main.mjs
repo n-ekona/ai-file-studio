@@ -1146,6 +1146,7 @@ function createWindow() {
   ]) {
     win.on(ev, refreshBackdropSoon);
   }
+  win.on("focus", refreshBackdropSoon);
   win.on("closed", () => {
     if (backdropTimer) clearTimeout(backdropTimer);
   });

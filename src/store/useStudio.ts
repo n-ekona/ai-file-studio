@@ -1453,6 +1453,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
       selection: [],
       lastClicked: null,
     });
+    applyGlassVars(get().settings);
     await get().navigate(target, { push: false });
   },
 
@@ -1482,6 +1483,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
       lastClicked: next.lastClicked,
       settings: { ...s.settings, viewMode: next.viewMode, thumbSize: next.thumbSize },
     });
+    applyGlassVars(get().settings);
     if (!next.loaded) await get().navigate(next.view, { push: false });
   },
 
@@ -1502,6 +1504,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
       lastClicked: next.lastClicked,
       settings: { ...s.settings, viewMode: next.viewMode, thumbSize: next.thumbSize },
     });
+    applyGlassVars(get().settings);
     if (!next.loaded) void get().navigate(next.view, { push: false });
   },
 }));

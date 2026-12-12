@@ -44,7 +44,7 @@ export default function App() {
     // whole glass backdrop black on launch.
     mark(true);
     const onFocus = () => mark(true);
-    const onBlur = () => mark(false);
+    const onBlur = () => { setTimeout(() => { if (!document.hasFocus()) mark(false); }, 60); };
     const onVisibility = () => mark(!document.hidden);
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
