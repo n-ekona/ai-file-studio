@@ -1165,6 +1165,25 @@ body[data-dragging] .details-item { cursor: grabbing; }
     linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-haze) * 0.16 * var(--glass-veil))), rgba(255, 255, 255, calc(var(--glass-haze) * 0.05 * var(--glass-veil)))),
     linear-gradient(180deg, rgba(0, 0, 0, calc(0.05 + (1 - var(--glass-veil)) * 0.10)), rgba(0, 0, 0, calc(0.18 + (1 - var(--glass-veil)) * 0.14)));
 }
+/* Windows stops drawing the acrylic backdrop while the window is unfocused and
+   leaves a flat gray, which made the glass look opaque after clicking another
+   app. Paint the blurred desktop wallpaper in the page for that state only, so
+   the glass keeps its look while unfocused and the real desktop still shows
+   through while focused. */
+[data-theme="glass"][data-window="inactive"] body::before {
+  background-color: rgba(15, 20, 27, calc(0.28 * var(--glass-veil, 1)));
+  background-image: var(--glass-wallpaper,
+    radial-gradient(900px 700px at 18% 12%, rgba(64, 132, 255, 0.40), transparent 65%),
+    radial-gradient(800px 650px at 82% 78%, rgba(168, 96, 255, 0.32), transparent 62%),
+    radial-gradient(700px 600px at 70% 10%, rgba(0, 200, 190, 0.20), transparent 60%),
+    linear-gradient(160deg, #101722, #1b2433 55%, #0c1016));
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(var(--glass-blur)) saturate(165%) brightness(var(--glass-bright));
+  transform: scale(1.08);
+}
+
 [data-theme="glass"][data-window="inactive"] body::after {
   /* Keep the glass identical whether or not the window has focus: changing the
      scrim on blur made the glass look opaque when clicking tabs. */
