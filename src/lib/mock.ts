@@ -373,6 +373,12 @@ export function createMockApi(): StudioApi {
   const api: StudioApi = {
     isDesktop: false,
     platform: "browser",
+    async listApps() {
+      return { apps: [], scannedAt: 0, cached: false };
+    },
+    async appIcon() {
+      return null;
+    },
     async bootstrap() {
       const data: BootstrapData = {
         platform: "browser",

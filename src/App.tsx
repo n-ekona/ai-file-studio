@@ -5,6 +5,7 @@ import { TitleBar } from "./components/TitleBar";
 import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
 import { FileArea } from "./components/FileArea";
+import { AppsLauncher } from "./components/AppsLauncher";
 import { StatusBar } from "./components/StatusBar";
 import { AIPanel } from "./components/AIPanel";
 import { ImageLightbox, PreviewPanel } from "./components/Preview";
@@ -21,6 +22,7 @@ export default function App() {
   const rightTab = useStudio((s) => s.rightTab);
   const chatBusy = useStudio((s) => s.chatBusy);
   const proposal = useStudio((s) => s.proposal);
+  const view = useStudio((s) => s.view);
   const [leftW, setLeftW] = useState(settings.sidebarWidth);
   const [rightW, setRightW] = useState(settings.previewWidth);
   const [vw, setVw] = useState(() => window.innerWidth);
@@ -427,7 +429,7 @@ export default function App() {
         <Sidebar />
         <div className="splitter" onMouseDown={startDrag("left")} title="ドラッグで幅を変更" />
         <main className="center">
-          <FileArea />
+          {view.kind === "apps" ? <AppsLauncher /> : <FileArea />}
         </main>
         {showRight ? (
           <>

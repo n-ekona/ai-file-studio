@@ -20,6 +20,10 @@ export const SKIP_INDEX_DIRS = new Set([
 /** dir -> { at, names: [{name, isDir}] } — avoids re-reading a huge directory per page. */
 const nameCache = new Map();
 const statCache = new Map();
+/** dir|sort|order -> { v, rendered } — the sorted view of a folder, reused by every page. */
+const renderedCache = new Map();
+/** Bumped whenever a directory's names are re-read, so a stale sorted view is dropped. */
+let nameSeq = 0;
 /** Merged workspace listings — recomputed at most every few seconds while scrolling. */
 const rootsCache = new Map();
 const NAME_TTL = 4000;
@@ -29,6 +33,7 @@ const STAT_TTL = 60_000;
 const NAME_CACHE_MAX = 24;
 const STAT_CACHE_MAX = 8000;
 const ROOTS_CACHE_MAX = 6;
+const RENDERED_CACHE_MAX = 4;
 
 function capSet(map, key, value, max) {
   map.set(key, value);
@@ -45,12 +50,14 @@ export function invalidatePath(target) {
   nameCache.delete(target);
   statCache.delete(target);
   statCache.delete(dir);
+  renderedCache.clear();
 }
 
 export function clearCaches() {
   nameCache.clear();
   statCache.clear();
   rootsCache.clear();
+  renderedCache.clear();
 }
 
 async function readNames(dir) {
@@ -58,7 +65,7 @@ async function readNames(dir) {
   if (hit && Date.now() - hit.at < NAME_TTL) return hit.names;
   const dirents = await fsp.readdir(dir, { withFileTypes: true });
   const names = dirents.map((d) => ({ name: d.name, isDir: d.isDirectory() }));
-  capSet(nameCache, dir, { at: Date.now(), names }, NAME_CACHE_MAX);
+  capSet(nameCache, dir, { at: Date.now(), names, v: ++nameSeq }, NAME_CACHE_MAX);
   return names;
 }
 
@@ -169,28 +176,38 @@ export async function listFolder(dir, opts = {}) {
   } catch (err) {
     throw friendlyFsError(err, target);
   }
+  // Sorting a 100k-entry folder is the costly part of paging, so the sorted view is
+  // kept until that directory's names are re-read or an operation invalidates it.
+  const sortKey = `${target}\u0000${sort}\u0000${order}`;
+  const version = nameCache.get(target)?.v ?? 0;
+  const cached = renderedCache.get(sortKey);
   let rendered;
-  if (sort === "date" || sort === "size") {
-    // These sorts need metadata for the whole folder; the stat cache keeps repeats cheap.
-    rendered = sortEntries(await statAll(target, names), sort, order);
+  if (cached && cached.v === version) {
+    rendered = cached.rendered;
   } else {
-    rendered = names.map((n) => ({
-      name: n.name,
-      isDir: n.isDir,
-      ext: n.isDir ? "" : extOf(n.name),
-      kind: kindOf(n.name, n.isDir),
-    }));
-    const dir = order === "asc" ? 1 : -1;
-    rendered.sort((a, b) => {
-      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      if (sort === "kind") {
-        return collator.compare(a.kind, b.kind) * dir || collator.compare(a.name, b.name);
-      }
-      if (sort === "ext") {
-        return collator.compare(a.ext, b.ext) * dir || collator.compare(a.name, b.name);
-      }
-      return collator.compare(a.name, b.name) * dir;
-    });
+    if (sort === "date" || sort === "size") {
+      // These sorts need metadata for the whole folder; the stat cache keeps repeats cheap.
+      rendered = sortEntries(await statAll(target, names), sort, order);
+    } else {
+      rendered = names.map((n) => ({
+        name: n.name,
+        isDir: n.isDir,
+        ext: n.isDir ? "" : extOf(n.name),
+        kind: kindOf(n.name, n.isDir),
+      }));
+      const dir = order === "asc" ? 1 : -1;
+      rendered.sort((a, b) => {
+        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+        if (sort === "kind") {
+          return collator.compare(a.kind, b.kind) * dir || collator.compare(a.name, b.name);
+        }
+        if (sort === "ext") {
+          return collator.compare(a.ext, b.ext) * dir || collator.compare(a.name, b.name);
+        }
+        return collator.compare(a.name, b.name) * dir;
+      });
+    }
+    capSet(renderedCache, sortKey, { v: version, rendered }, RENDERED_CACHE_MAX);
   }
   const slice = rendered.slice(offset, offset + limit);
   const entries = await mapPool(slice, 32, (item) =>

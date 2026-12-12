@@ -87,6 +87,7 @@ export function Sidebar() {
   const smartViews = useStudio((s) => s.smartViews);
   const tagCloud = useStudio((s) => s.tagCloud);
   const view = useStudio((s) => s.view);
+  const apps = useStudio((s) => s.apps);
   const boot = useStudio((s) => s.boot);
   const settings = useStudio((s) => s.settings);
   const [filter, setFilter] = useState("");
@@ -214,6 +215,18 @@ export function Sidebar() {
           >
             <Icon name="plus" size={14} />
             <span className="side-label">フォルダを追加…</span>
+          </button>
+        </Section>
+
+        <Section title="アプリ" icon="grid">
+          <button
+            className={`side-item ${view.kind === "apps" ? "active" : ""}`}
+            onClick={() => void useStudio.getState().openApps()}
+            title="インストール済みのアプリをまとめて起動"
+          >
+            <Icon name="grid" size={14} />
+            <span className="side-label">アプリ一覧</span>
+            {apps.length ? <span className="side-count">{apps.length}</span> : null}
           </button>
         </Section>
 

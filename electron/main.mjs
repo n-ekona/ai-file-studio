@@ -13,6 +13,7 @@ import os from "node:os";
 
 import { StudioDb } from "./services/db.mjs";
 import * as fsSvc from "./services/fs-service.mjs";
+import { listApps } from "./services/apps-service.mjs";
 import { mimeOf } from "./services/kinds.mjs";
 import { ThumbnailService } from "./services/thumbnails.mjs";
 import { scanRoot } from "./services/indexer.mjs";
@@ -546,6 +547,24 @@ function registerIpc() {
   handle("fs:readText", async (args) => fsSvc.readTextFile(args.path));
   // A manual reload must bypass the short-lived name/stat caches, otherwise an edited
   // file keeps its old timestamp (and its old thumbnail) for up to a minute.
+  const appIconCache = new Map();
+  handle("apps:list", async (args) =>
+    listApps({ force: Boolean(args?.force), cacheDir: app.getPath("userData") }),
+  );
+  handle("apps:icon", async (args) => {
+    const target = String(args?.path || "");
+    if (!target) return null;
+    if (appIconCache.has(target)) return appIconCache.get(target);
+    try {
+      const img = await app.getFileIcon(target, { size: "large" });
+      const url = img.isEmpty() ? null : img.resize({ width: 48, height: 48 }).toDataURL();
+      if (appIconCache.size > 800) appIconCache.clear();
+      appIconCache.set(target, url);
+      return url;
+    } catch {
+      return null;
+    }
+  });
   handle("fs:clearCache", async () => {
     fsSvc.clearCaches();
     return true;

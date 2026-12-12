@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStudio } from "../store/useStudio";
 import type { FileEntry } from "../lib/types";
 import { formatBytes, formatDate, formatDuration, formatRelative, KIND_COLOR, kindLabel } from "../lib/format";
@@ -365,6 +365,9 @@ function FileCard({
   );
 }
 
+/** Same props give the same card, so a scroll frame can skip it. */
+const FileCardMemo = memo(FileCard);
+
 function ContextMenu({
   entry,
   x,
@@ -514,6 +517,8 @@ export function FileArea() {
   const canvasRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 900, h: 600 });
   const [scrollTop, setScrollTop] = useState(0);
+  const scrollRaf = useRef(0);
+  const scrollRow = useRef(0);
   const [menu, setMenu] = useState<{ entry: FileEntry; x: number; y: number } | null>(null);
   const [dropping, setDropping] = useState(false);
   const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -597,8 +602,14 @@ export function FileArea() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
+    scrollRow.current = 0;
     setScrollTop(0);
   }, [view.path, view.id, view.label]);
+
+  useEffect(() => () => cancelAnimationFrame(scrollRaf.current), []);
+
+  // One Set per selection change turns the per-card "includes" scan into a lookup.
+  const selectedSet = useMemo(() => new Set(selection), [selection]);
 
   const mode = settings.viewMode;
   const cell = settings.thumbSize;
@@ -726,10 +737,23 @@ export function FileArea() {
     return out;
   }, [startRow, endRow, cols, entries]);
 
-  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    setScrollTop(el.scrollTop);
-    if (el.scrollTop + el.clientHeight > totalRows * rowH - rowH * 4) void useStudio.getState().loadMore();
+  const openMenu = useCallback((entry: FileEntry, x: number, y: number) => setMenu({ entry, x, y }), []);
+
+  // Scroll fires many times per frame. Do one update per frame, and skip the
+  // re-render while the first visible row stays the same.
+  const onScroll = () => {
+    if (scrollRaf.current) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = 0;
+      const el = scrollRef.current;
+      if (!el) return;
+      const top = el.scrollTop;
+      if (top + el.clientHeight > totalRows * rowH - rowH * 4) void useStudio.getState().loadMore();
+      const row = Math.floor(top / rowH);
+      if (row === scrollRow.current) return;
+      scrollRow.current = row;
+      setScrollTop(top);
+    });
   };
 
   const canDropOsFiles = Boolean(api && view.path);
@@ -815,14 +839,14 @@ export function FileArea() {
                 }}
               >
                 {row.items.map((entry) => (
-                  <FileCard
+                  <FileCardMemo
                     key={entry.path}
                     entry={entry}
-                    selected={selection.includes(entry.path)}
+                    selected={selectedSet.has(entry.path)}
                     focused={false}
                     thumbSize={cell}
                     onOpen={openEntry}
-                    onMenu={(e, x, y) => setMenu({ entry: e, x, y })}
+                    onMenu={openMenu}
                     onDropPaths={handleDropPaths}
                   />
                 ))}
@@ -832,7 +856,7 @@ export function FileArea() {
                 {row.items.map((entry) => (
                   <div
                     key={entry.path}
-                    className={`list-item ${selection.includes(entry.path) ? "selected" : ""} ${clipboard.cut && clipboard.paths.includes(entry.path) ? "cut" : ""}`}
+                    className={`list-item ${selectedSet.has(entry.path) ? "selected" : ""} ${clipboard.cut && clipboard.paths.includes(entry.path) ? "cut" : ""}`}
                     {...rowDragProps(entry)}
                     data-path={entry.path}
                     onClick={(e) => useStudio.getState().select(entry.path, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })}
@@ -859,7 +883,7 @@ export function FileArea() {
                 {row.items.map((entry) => (
                   <div
                     key={entry.path}
-                    className={`details-item ${selection.includes(entry.path) ? "selected" : ""} ${clipboard.cut && clipboard.paths.includes(entry.path) ? "cut" : ""}`}
+                    className={`details-item ${selectedSet.has(entry.path) ? "selected" : ""} ${clipboard.cut && clipboard.paths.includes(entry.path) ? "cut" : ""}`}
                     {...rowDragProps(entry)}
                     data-path={entry.path}
                     onClick={(e) => useStudio.getState().select(entry.path, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })}

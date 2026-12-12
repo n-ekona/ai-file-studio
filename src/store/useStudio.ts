@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { StudioApi } from "../lib/bridge";
 import { getApi, isDesktop } from "../lib/bridge";
 import type {
-  AiProgress, AppSettings, BootstrapData, ChatMessage, FileEntry, FileTag, OperationRecord,
+  AiProgress, AppEntry, AppSettings, BootstrapData, ChatMessage, FileEntry, FileTag, OperationRecord,
   OrganizeOperation, Proposal, ProviderConfig, ScanProgress, SearchQuery, SmartView, ViewState, Workspace,
   VirtualFolder,
 } from "../lib/types";
@@ -67,6 +67,11 @@ interface StudioState {
   selection: string[];
   clipboard: { paths: string[]; cut: boolean };
   lastClicked: string | null;
+  apps: AppEntry[];
+  appsLoading: boolean;
+  appsScannedAt: number;
+  appsSort: "name" | "date" | "dir";
+  appsOrder: "asc" | "desc";
   tags: Record<string, FileTag[]>;
   tagCloud: { tag: string; count: number; ai: number }[];
   workspaces: Workspace[];
@@ -110,6 +115,10 @@ interface StudioState {
   openFolder(path: string): Promise<void>;
   openWorkspace(id: string): Promise<void>;
   openSmartView(id: string): Promise<void>;
+  openApps(): Promise<void>;
+  loadApps(force?: boolean): Promise<void>;
+  setAppsSort(sort: "name" | "date" | "dir"): void;
+  launchApp(path: string): Promise<void>;
   openTag(tag: string): Promise<void>;
   openQuery(query: SearchQuery, label: string): Promise<void>;
   openPaths(paths: string[], label: string, query?: SearchQuery): Promise<void>;
@@ -458,6 +467,11 @@ export const useStudio = create<StudioState>()((set, get) => ({
   selection: [],
   clipboard: { paths: [], cut: false },
   lastClicked: null,
+  apps: [],
+  appsLoading: false,
+  appsScannedAt: 0,
+  appsSort: "name",
+  appsOrder: "asc",
   tags: {},
   tagCloud: [],
   workspaces: [],
@@ -601,6 +615,38 @@ export const useStudio = create<StudioState>()((set, get) => ({
     const sv = get().smartViews.find((s) => s.id === id);
     if (!sv) return;
     return get().navigate({ kind: "smart", id, query: sv.query, label: `${sv.icon} ${sv.name}` });
+  },
+
+  async openApps() {
+    const p = get().navigate({ kind: "apps", label: "アプリ" });
+    if (!get().apps.length) void get().loadApps();
+    return p;
+  },
+
+  async loadApps(force = false) {
+    const api = get().api;
+    if (!api || get().appsLoading) return;
+    set({ appsLoading: true });
+    try {
+      const res = await api.listApps(force);
+      set({ apps: res.apps, appsScannedAt: res.scannedAt, appsLoading: false });
+    } catch (err) {
+      set({ appsLoading: false });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  setAppsSort(sort) {
+    const { appsSort, appsOrder } = get();
+    set({ appsSort: sort, appsOrder: appsSort === sort && appsOrder === "asc" ? "desc" : "asc" });
+  },
+
+  async launchApp(path) {
+    try {
+      await get().api?.openPath(path);
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
   },
 
   openTag(tag) {

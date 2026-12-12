@@ -259,8 +259,20 @@ export interface ChatMessage {
   actionError?: string;
 }
 
+/** One row of the app launcher: an .exe file or a Start-menu shortcut. */
+export interface AppEntry {
+  id: string;
+  path: string;
+  name: string;
+  dir: string;
+  ext: string;
+  size: number;
+  mtime: number;
+  shortcut: boolean;
+}
+
 export interface ViewState {
-  kind: "folder" | "workspace" | "smart" | "tag" | "search" | "duplicates" | "virtual";
+  kind: "folder" | "workspace" | "smart" | "tag" | "search" | "duplicates" | "virtual" | "apps";
   path?: string;
   roots?: string[];
   id?: string;

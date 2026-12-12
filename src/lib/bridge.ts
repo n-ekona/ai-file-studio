@@ -1,5 +1,5 @@
 import type {
-  AiAction, AiAnalysisResult, BootstrapData, ChatMessage, DirListing, FileEntry, FileKind, FileTag,
+  AppEntry, AiAction, AiAnalysisResult, BootstrapData, ChatMessage, DirListing, FileEntry, FileKind, FileTag,
   LanStatus, OperationRecord, OrganizeOperation, Proposal, ProviderConfig, SearchQuery, SmartView,
   TagCount, Workspace,
 } from "./types";
@@ -52,6 +52,8 @@ export interface StudioApi {
   list(path: string, options?: Record<string, unknown>): Promise<DirListing>;
   listRoots(roots: string[], options?: Record<string, unknown>): Promise<DirListing>;
   stat(paths: string[]): Promise<FileEntry[]>;
+  listApps(force?: boolean): Promise<{ apps: AppEntry[]; scannedAt: number; cached: boolean }>;
+  appIcon(path: string): Promise<string | null>;
   drives(): Promise<string[]>;
   diskUsage(path: string): Promise<DiskUsage | null>;
   folderSize(
