@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useStudio } from "./store/useStudio";
+import { useStudio, applyGlassVars } from "./store/useStudio";
 import { Toolbar } from "./components/Toolbar";
 import { TitleBar } from "./components/TitleBar";
 import { TabBar } from "./components/TabBar";
@@ -58,6 +58,16 @@ export default function App() {
 
   useEffect(() => {
     void useStudio.getState().init();
+  }, []);
+
+  // Re-apply the liquid-glass CSS variables when the window regains focus, so the
+  // glass look survives switching to another app and back.
+  useEffect(() => {
+    const onFocus = () => {
+      try { applyGlassVars(useStudio.getState().settings); } catch { /* ignore */ }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   // The glass theme blurs a real backdrop: Windows acrylic cannot reach the client

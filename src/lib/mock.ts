@@ -704,6 +704,9 @@ export function createMockApi(): StudioApi {
     pathForFile() {
       return "";
     },
+    async saveDropped() {
+      return "";
+    },
     onIndexProgress() {
       return () => {};
     },

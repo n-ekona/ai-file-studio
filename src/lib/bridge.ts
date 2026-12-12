@@ -61,6 +61,7 @@ export interface StudioApi {
   pickFolder(title?: string, multiple?: boolean): Promise<string[]>;
   pickFiles(): Promise<string[]>;
   mkdir(parent: string, name: string): Promise<string>;
+  saveDropped(destDir: string, name: string, data: string): Promise<string>;
   rename(path: string, newName: string): Promise<string>;
   transfer(paths: string[], destDir: string, mode: "move" | "copy"): Promise<{ ok: boolean; src: string; dest?: string; error?: string }[]>;
   trash(paths: string[]): Promise<{ ok: boolean; path: string; error?: string }[]>;

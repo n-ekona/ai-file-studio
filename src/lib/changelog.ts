@@ -7,6 +7,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.21",
+    date: "2026-12-12",
+    notes: [
+      "タブの右クリックメニューに「複製」「新しいタブ」「更新」を追加",
+      "ブラウザから画像をドラッグ＆ドロップで取り込めるように対応",
+      "リキッドグラスのぼかしを 0 まで下げられるように調整",
+      "アプリ切り替え時のリキッドグラス表示を安定化",
+    ],
+  },
+  {
     version: "0.3.20",
     date: "2026-12-12",
     notes: [

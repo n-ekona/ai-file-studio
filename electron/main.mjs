@@ -445,6 +445,24 @@ function registerIpc() {
     return res.canceled ? [] : res.filePaths;
   });
   handle("fs:mkdir", async (args) => fsSvc.createFolder(args.parent, args.name));
+  handle("fs:saveDropped", async (args) => {
+    const destDir = args?.destDir;
+    const name = args?.name || "dropped";
+    const data = args?.data; // base64
+    if (!destDir || !data) throw new Error("invalid dropped file");
+    await fsp.mkdir(destDir, { recursive: true });
+    // Avoid overwriting: append (1), (2), ...
+    let target = path.join(destDir, name);
+    let i = 1;
+    const ext = path.extname(name);
+    const base = path.basename(name, ext);
+    while (fs.existsSync(target)) {
+      target = path.join(destDir, `${base} (${i})${ext}`);
+      i++;
+    }
+    await fsp.writeFile(target, Buffer.from(data, "base64"));
+    return target;
+  });
   handle("fs:rename", async (args) => {
     const dest = await fsSvc.renamePath(args.path, args.newName);
     if (dest !== args.path) {

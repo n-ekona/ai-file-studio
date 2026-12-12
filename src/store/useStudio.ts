@@ -122,6 +122,8 @@ interface StudioState {
   newTab(view?: ViewState): Promise<void>;
   closeTab(id: string): Promise<void>;
   switchTab(id: string): void;
+  duplicateTab(id: string): void;
+  refreshTab(id: string): void;
 
   select(path: string, mode?: { ctrl?: boolean; shift?: boolean }): void;
   togglePin(path: string): Promise<void>;
@@ -427,7 +429,7 @@ export function applyGlassVars(s: {
   el.style.setProperty("--glass-shine", String(sh));
   // The haze is the frost the panels paint over the backdrop; the blur slider
   // also drives the real CSS blur of the wallpaper layer in styles.css.
-  el.style.setProperty("--glass-haze", (0.10 + (b / 80) * 0.62).toFixed(3));
+  el.style.setProperty("--glass-haze", (b === 0 ? 0 : (0.10 + (b / 80) * 0.62)).toFixed(3));
   // 背景の透明度: 100% removes the glass veil, so the desktop shows through.
   const veil = (100 - clear) / 100;
   el.style.setProperty("--glass-veil", veil.toFixed(3));
@@ -1506,6 +1508,36 @@ export const useStudio = create<StudioState>()((set, get) => ({
     });
     applyGlassVars(get().settings);
     if (!next.loaded) void get().navigate(next.view, { push: false });
+  },
+
+  duplicateTab(id) {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === id);
+    if (!tab) return;
+    const look = { viewMode: tab.viewMode, thumbSize: tab.thumbSize };
+    const newT = makeTab(tab.view, look);
+    set({
+      tabs: [...commitTabs(s), newT],
+      activeTabId: newT.id,
+      view: newT.view,
+      history: newT.history,
+      historyIndex: newT.historyIndex,
+      listing: { ...emptyListing, loading: true },
+      selection: [],
+      lastClicked: null,
+      settings: { ...s.settings, viewMode: newT.viewMode, thumbSize: newT.thumbSize },
+    });
+    applyGlassVars(get().settings);
+    void get().navigate(newT.view, { push: false });
+  },
+
+  refreshTab(id) {
+    const s = get();
+    if (id === s.activeTabId) {
+      void get().reload();
+      return;
+    }
+    set({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, loaded: false, listing: emptyListing } : t)) });
   },
 }));
 

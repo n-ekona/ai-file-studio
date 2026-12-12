@@ -66,6 +66,7 @@ const api = {
   pickFolder: (title, multiple = true) => call("fs:pickFolder", { title, multiple }),
   pickFiles: () => call("fs:pickFiles"),
   mkdir: (parent, name) => call("fs:mkdir", { parent, name }),
+  saveDropped: (destDir, name, data) => call("fs:saveDropped", { destDir, name, data }),
   rename: (path, newName) => call("fs:rename", { path, newName }),
   transfer: (paths, destDir, mode) => call("fs:transfer", { paths, destDir, mode }),
   trash: (paths) => call("fs:trash", { paths }),

@@ -225,6 +225,20 @@ function FileCard({
         } else if (e.dataTransfer.files.length && api) {
           const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
           if (paths.length) void useStudio.getState().movePaths(paths, entry.path, "copy");
+          else {
+            void (async () => {
+              for (const f of Array.from(e.dataTransfer.files)) {
+                try {
+                  const buf = await f.arrayBuffer();
+                  const bytes = new Uint8Array(buf);
+                  let bin = "";
+                  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                  await api.saveDropped(entry.path, f.name || "dropped", btoa(bin));
+                } catch { /* ignore */ }
+              }
+              void useStudio.getState().reload();
+            })();
+          }
         }
       }}
       onClick={(e) => {
@@ -618,6 +632,30 @@ export function FileArea() {
     void useStudio.getState().movePaths(paths, dest, "move");
   }, []);
 
+  const handleOsDrop = useCallback(async (destDir: string, files: FileList | File[]) => {
+    if (!api) return;
+    const arr = Array.from(files);
+    const existingPaths: string[] = [];
+    let savedAny = false;
+    for (const f of arr) {
+      const p = api.pathForFile(f);
+      if (p) { existingPaths.push(p); continue; }
+      try {
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const b64 = btoa(bin);
+        await api.saveDropped(destDir, f.name || "dropped", b64);
+        savedAny = true;
+      } catch {
+        /* ignore unreadable dropped file */
+      }
+    }
+    if (existingPaths.length) void useStudio.getState().movePaths(existingPaths, destDir, "copy");
+    if (savedAny) void useStudio.getState().reload();
+  }, [api]);
+
   /** Drag payload and folder drop target for the list / details rows. */
   const rowDragProps = (entry: FileEntry) => {
     const drop = entry.isDir
@@ -643,6 +681,21 @@ export function FileArea() {
             } else if (e.dataTransfer.files.length && api) {
               const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
               if (paths.length) void useStudio.getState().movePaths(paths, entry.path, "copy");
+              else {
+                // Browser drag (no real path): read the file data and save it into the folder.
+                void (async () => {
+                  for (const f of Array.from(e.dataTransfer.files)) {
+                    try {
+                      const buf = await f.arrayBuffer();
+                      const bytes = new Uint8Array(buf);
+                      let bin = "";
+                      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                      await api.saveDropped(entry.path, f.name || "dropped", btoa(bin));
+                    } catch { /* ignore */ }
+                  }
+                  void useStudio.getState().reload();
+                })();
+              }
             }
           },
         }
@@ -710,8 +763,7 @@ export function FileArea() {
         if (!canDropOsFiles || !api || !view.path) return;
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
-        const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
-        if (paths.length) void useStudio.getState().movePaths(paths, view.path, "copy");
+        void handleOsDrop(view.path, e.dataTransfer.files);
       }}
     >
       {mode === "details" ? (
