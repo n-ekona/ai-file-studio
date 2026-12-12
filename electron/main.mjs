@@ -401,6 +401,7 @@ function registerIpc() {
     return {
       platform: process.platform,
       version: app.getVersion(),
+      iconPath: appIconPath() || null,
       home: fsSvc.homeDir(),
       drives: await fsSvc.getDrives(),
       dataDir: root,
@@ -1042,6 +1043,20 @@ function applyWindowTheme(win, theme, { force = false } = {}) {
   }
 }
 
+function appIconPath() {
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, "icon.ico"), path.join(process.resourcesPath, "icon.png"), path.join(process.resourcesPath, "build", "icon.ico"), path.join(process.resourcesPath, "build", "icon.png")]
+    : [path.join(__dirname, "..", "build", "icon.ico"), path.join(__dirname, "..", "build", "icon.png")];
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) return c;
+    } catch {
+      /* ignore */
+    }
+  }
+  return undefined;
+}
+
 function createWindow() {
   const saved = readWindowState();
   const theme = readSettings(services.db).theme || "dark";
@@ -1064,6 +1079,7 @@ function createWindow() {
     ...(process.platform === "win32" ? { backgroundMaterial: glass ? "acrylic" : "none" } : {}),
     show: false,
     title: "AI File Studio",
+    icon: appIconPath(),
     // Frameless: the app draws its own title bar and caption buttons, so the window
     // never shows the stock Windows chrome / a default tab strip.
     frame: false,

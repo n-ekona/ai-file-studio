@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStudio } from "../store/useStudio";
 import { Icon } from "./icons";
-import { tabIcon } from "./TabBar";
 import { isDesktop } from "../lib/bridge";
 
 /**
@@ -12,6 +11,8 @@ import { isDesktop } from "../lib/bridge";
 export function TitleBar() {
   const view = useStudio((s) => s.view);
   const total = useStudio((s) => s.listing.total);
+  const boot = useStudio((s) => s.boot);
+  const api = useStudio((s) => s.api);
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -45,7 +46,11 @@ export function TitleBar() {
     <header className="titlebar" onDoubleClick={() => void window.api?.winToggleMaximize()}>
       <div className="tb-brand">
         <span className="brand-mark mini" title={`${view.label} · AI File Studio`}>
-          <Icon name={tabIcon(view)} size={13} />
+          {boot?.iconPath && api ? (
+            <img src={api.fileUrl(boot.iconPath)} alt="" width={13} height={13} style={{ display: "block" }} />
+          ) : (
+            <Icon name="folder" size={13} />
+          )}
         </span>
         <span className="tb-word">AI File Studio</span>
         <span className="tb-dot" />

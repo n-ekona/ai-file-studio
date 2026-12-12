@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.22",
+    date: "2026-12-12",
+    notes: [
+      "タイトルバー左上のアイコンをアプリのアイコンに統一",
+      "タスクバーのアイコンをアプリのアイコンに設定",
+    ],
+  },
+  {
     version: "0.3.21",
     date: "2026-12-12",
     notes: [

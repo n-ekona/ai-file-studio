@@ -220,6 +220,7 @@ export interface LanStatus {
 export interface BootstrapData {
   platform: string;
   version: string;
+  iconPath?: string | null;
   home: string;
   drives: string[];
   dataDir: string;
