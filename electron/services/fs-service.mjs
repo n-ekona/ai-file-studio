@@ -638,6 +638,35 @@ export async function hashFile(target, algorithm = "sha256") {
 
 const TEXT_MAX = 400_000;
 
+function decodeText(buf) {
+  // BOM detection
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+    return new TextDecoder("utf-8").decode(buf.subarray(3));
+  }
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(buf.subarray(2));
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(buf.subarray(2));
+  }
+  // Try UTF-8 strict
+  const tryDecode = (label) => {
+    try {
+      return new TextDecoder(label, { fatal: true }).decode(buf);
+    } catch {
+      return null;
+    }
+  };
+  let text = tryDecode("utf-8");
+  if (text !== null) return text;
+  text = tryDecode("shift_jis");
+  if (text !== null) return text;
+  text = tryDecode("euc-jp");
+  if (text !== null) return text;
+  // Fallback: lossy utf-8
+  return new TextDecoder("utf-8").decode(buf);
+}
+
 export async function readTextFile(target) {
   const stat = await fsp.stat(target);
   if (stat.size > TEXT_MAX) {
@@ -645,16 +674,17 @@ export async function readTextFile(target) {
     try {
       const buf = Buffer.alloc(TEXT_MAX);
       await handle.read(buf, 0, TEXT_MAX, 0);
-      return { text: buf.toString("utf8"), truncated: true, size: stat.size };
+      const sample = buf.subarray(0, 4096);
+      if (sample.includes(0)) throw new Error("バイナリファイルのためテキスト表示できません");
+      return { text: decodeText(buf), truncated: true, size: stat.size };
     } finally {
       await handle.close();
     }
   }
   const buf = await fsp.readFile(target);
   const sample = buf.subarray(0, 4096);
-  // NUL bytes mean "binary": don't dump garbage into the preview panel.
   if (sample.includes(0)) throw new Error("バイナリファイルのためテキスト表示できません");
-  return { text: buf.toString("utf8"), truncated: false, size: stat.size };
+  return { text: decodeText(buf), truncated: false, size: stat.size };
 }
 
 export { isTextPreviewable, mapPool, friendlyFsError };

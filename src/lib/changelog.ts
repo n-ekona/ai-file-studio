@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.17",
+    date: "2026-12-11",
+    notes: [
+      "テキストファイルのプレビュー文字化けを修正、コピー機能を追加",
+    ],
+  },
+  {
     version: "0.3.16",
     date: "2026-12-11",
     notes: [
