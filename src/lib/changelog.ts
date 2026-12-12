@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.20",
+    date: "2026-12-12",
+    notes: [
+      "更新チェックが古いキャッシュにより最新版と誤判定される問題を修正（チェック前にキャッシュをクリア）",
+      "更新チェックの結果をバージョン比較ではなく更新有無で判定するように修正",
+    ],
+  },
+  {
     version: "0.3.19",
     date: "2026-12-12",
     notes: [

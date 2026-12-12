@@ -469,9 +469,11 @@ export function SettingsModal() {
                         const res = await api.checkUpdate();
                         if (res.status === "dev") useStudio.getState().toast(res.message || "開発モードです", "info");
                         else if (res.status === "error") useStudio.getState().toast(res.message || "更新チェックに失敗しました", "error");
-                        else if (res.version && res.version !== boot?.version)
+                        else if (res.isUpdateAvailable && res.version)
                           useStudio.getState().toast(`更新 ${res.version} が利用可能です`, "info");
-                        else useStudio.getState().toast("最新バージョンです", "info");
+                        else if (res.version)
+                          useStudio.getState().toast("最新バージョンです", "info");
+                        else useStudio.getState().toast("更新情報を取得できませんでした", "error");
                       } catch (err) {
                         useStudio.getState().toast((err as Error).message, "error");
                       }
@@ -486,13 +488,13 @@ export function SettingsModal() {
                       if (!api) return;
                       const upd = useStudio.getState().updateProgress;
                       if (upd?.status !== "downloaded") {
-                        useStudio.getState().toast("最新バージョンです", "info");
+                        useStudio.getState().toast("適用できる更新がありません。先に「更新を確認」を実行してください", "info");
                         return;
                       }
                       try {
                         await api.installUpdate();
                       } catch (err) {
-                        useStudio.getState().toast("最新バージョンです", "info");
+                        useStudio.getState().toast((err as Error).message || "更新の適用に失敗しました", "error");
                       }
                     }}
                   >

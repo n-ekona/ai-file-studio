@@ -864,6 +864,13 @@ function registerIpc() {
   // A 404 or a timeout can be served from the HTTP cache long after GitHub has
   // the release page, so a failed check retries once with a clean cache.
   async function checkForUpdates(reason) {
+    // Clear the HTTP cache first so a stale "latest.yml" cannot make an older
+    // build report itself as the latest version.
+    try {
+      await session.defaultSession.clearCache();
+    } catch {
+      /* cache clear is best-effort */
+    }
     try {
       return await autoUpdater.checkForUpdates();
     } catch (err) {
@@ -886,7 +893,11 @@ function registerIpc() {
     if (!app.isPackaged) return { status: "dev", message: "開発モードでは更新チェックは無効です" };
     try {
       const res = await checkForUpdates("manual");
-      return { status: "checked", version: res?.updateInfo?.version || null };
+      return {
+        status: "checked",
+        version: res?.updateInfo?.version || null,
+        isUpdateAvailable: Boolean(res?.isUpdateAvailable),
+      };
     } catch (err) {
       return { status: "error", message: err?.message || String(err) };
     }
