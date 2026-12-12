@@ -149,6 +149,11 @@ export default function App() {
       useStudio.setState({ updateProgress: s });
       if (s.status === "available") store.toast(`新しいバージョン ${s.version ?? ""} が見つかりました。ダウンロード中…`, "info");
       else if (s.status === "downloaded") store.toast(`更新 ${s.version ?? ""} のダウンロードが完了しました。再起動で適用されます。`, "success");
+      else if (s.status === "not-available") {
+        window.setTimeout(() => {
+          if (useStudio.getState().updateProgress?.status === "not-available") useStudio.setState({ updateProgress: null });
+        }, 3000);
+      }
       else if (s.status === "error") store.toast(`更新チェックに失敗しました: ${s.message ?? ""}`, "error");
     });
     return () => off();

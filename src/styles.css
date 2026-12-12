@@ -1151,7 +1151,7 @@ body[data-dragging] .details-item { cursor: grabbing; }
   /* Let Windows acrylic (the real desktop behind the window) show through. A
      light uniform tint keeps text readable without misaligning a wallpaper
      slice over the live desktop. */
-  background-color: rgba(15, 20, 27, 0.28);
+  background-color: rgba(15, 20, 27, calc(0.28 * var(--glass-veil, 1)));
 }
 
 /* Only a thin scrim: readable text, backdrop still visible. */
@@ -1166,10 +1166,10 @@ body[data-dragging] .details-item { cursor: grabbing; }
     linear-gradient(180deg, rgba(0, 0, 0, calc(0.05 + (1 - var(--glass-veil)) * 0.10)), rgba(0, 0, 0, calc(0.18 + (1 - var(--glass-veil)) * 0.14)));
 }
 [data-theme="glass"][data-window="inactive"] body::after {
-  /* Keep the glass clear even when the window loses focus: darkening it made the
-     whole backdrop look like the liquid glass had been turned off. */
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.18));
-  transition: background 160ms ease;
+  /* Keep the glass identical whether or not the window has focus: changing the
+     scrim on blur made the glass look opaque when clicking tabs. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-haze) * 0.16 * var(--glass-veil))), rgba(255, 255, 255, calc(var(--glass-haze) * 0.05 * var(--glass-veil)))),
+    linear-gradient(180deg, rgba(0, 0, 0, calc(0.05 + (1 - var(--glass-veil)) * 0.10)), rgba(0, 0, 0, calc(0.18 + (1 - var(--glass-veil)) * 0.14)));
 }
 [data-theme="glass"] #root { position: relative; z-index: 1; height: 100%; }
 

@@ -50,6 +50,22 @@ export function ProgressDock() {
           <div className="progress-sub">
             {update.status === "downloaded" ? "再起動すると適用されます" : "アプリを閉じても続きます"}
           </div>
+          {update.status === "downloaded" ? (
+            <div className="progress-actions" style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button
+                className="btn primary small"
+                onClick={() => void useStudio.getState().api?.installUpdate()}
+              >
+                今すぐ再起動
+              </button>
+              <button
+                className="btn ghost small"
+                onClick={() => useStudio.setState({ updateProgress: null })}
+              >
+                後で
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

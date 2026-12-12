@@ -428,14 +428,18 @@ export function applyGlassVars(s: {
   // also drives the real CSS blur of the wallpaper layer in styles.css.
   el.style.setProperty("--glass-haze", (0.10 + (b / 80) * 0.62).toFixed(3));
   // 背景の透明度: 100% removes the glass veil, so the desktop shows through.
-  el.style.setProperty("--glass-veil", ((100 - clear) / 100).toFixed(3));
+  const veil = (100 - clear) / 100;
+  el.style.setProperty("--glass-veil", veil.toFixed(3));
   // Also write the derived filter variables directly so a slider change always
   // re-paints the backdrop-filter (some engines do not re-evaluate nested vars).
-  el.style.setProperty("--glass-filter", `blur(${b}px) saturate(170%) brightness(${br})`);
-  el.style.setProperty("--glass-filter-soft", `blur(${Math.round(b * 0.84)}px) saturate(170%) brightness(${br})`);
-  el.style.setProperty("--glass-filter-tile", `blur(${Math.round(b * 0.62)}px) saturate(170%) brightness(${br + 0.04})`);
-  el.style.setProperty("--glass-filter-sheet", `blur(${Math.round(b * 1.28)}px) saturate(180%) brightness(${br - 0.08})`);
-  el.style.setProperty("--glass-filter-control", `blur(${Math.round(b * 0.72)}px) saturate(170%) brightness(${br + 0.04})`);
+  const blurScale = veil <= 0.02 ? 0 : veil;
+  const bf = Math.round(b * blurScale);
+  const filtersOff = veil <= 0.02;
+  el.style.setProperty("--glass-filter", filtersOff ? "none" : `blur(${bf}px) saturate(170%) brightness(${br})`);
+  el.style.setProperty("--glass-filter-soft", filtersOff ? "none" : `blur(${Math.round(b * 0.84 * blurScale)}px) saturate(170%) brightness(${br})`);
+  el.style.setProperty("--glass-filter-tile", filtersOff ? "none" : `blur(${Math.round(b * 0.62 * blurScale)}px) saturate(170%) brightness(${br + 0.04})`);
+  el.style.setProperty("--glass-filter-sheet", filtersOff ? "none" : `blur(${Math.round(b * 1.28 * blurScale)}px) saturate(180%) brightness(${br - 0.08})`);
+  el.style.setProperty("--glass-filter-control", filtersOff ? "none" : `blur(${Math.round(b * 0.72 * blurScale)}px) saturate(170%) brightness(${br + 0.04})`);
   // No forced reflow here: dragging a slider fires this on every input, and reading
   // offsetHeight made Chromium lay the whole window out each time.
 }

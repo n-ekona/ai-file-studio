@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.16",
+    date: "2026-12-11",
+    notes: [
+      "更新通知のループ表示を修正、再起動ボタン追加、透明度100%でぼかしを無効化",
+    ],
+  },
+  {
     version: "0.3.15",
     date: "2026-12-11",
     notes: [

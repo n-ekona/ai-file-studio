@@ -479,7 +479,23 @@ export function SettingsModal() {
                   >
                     <Icon name="refresh" size={13} /> 更新を確認
                   </button>
-                  <button className="btn ghost small" onClick={() => void useStudio.getState().api?.installUpdate()}>
+                  <button
+                    className="btn ghost small"
+                    onClick={async () => {
+                      const api = useStudio.getState().api;
+                      if (!api) return;
+                      const upd = useStudio.getState().updateProgress;
+                      if (upd?.status !== "downloaded") {
+                        useStudio.getState().toast("最新バージョンです", "info");
+                        return;
+                      }
+                      try {
+                        await api.installUpdate();
+                      } catch (err) {
+                        useStudio.getState().toast("最新バージョンです", "info");
+                      }
+                    }}
+                  >
                     更新を適用
                   </button>
                 </div>
