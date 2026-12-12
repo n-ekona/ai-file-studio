@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.3.18",
+    date: "2026-12-12",
+    notes: [
+      "閲覧できないフォルダからの復帰時に一覧が欠ける問題を修正",
+    ],
+  },
+  {
     version: "0.3.17",
     date: "2026-12-11",
     notes: [

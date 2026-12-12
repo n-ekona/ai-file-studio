@@ -217,6 +217,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const emptyListing: ListingState = { entries: [], total: 0, hasMore: false, loading: false, error: null };
+let navToken = 0;
 const PAGE_SIZE = 400;
 
 /**
@@ -548,6 +549,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   async navigate(view, opts = { push: true }) {
+    const myToken = ++navToken;
     const { history, historyIndex, settings, api } = get();
     if (!api) return;
     const nextHistory = opts.push
@@ -565,12 +567,14 @@ export const useStudio = create<StudioState>()((set, get) => ({
     });
     try {
       const res = await fetchView(get(), api, view, 0, settings);
+      if (myToken !== navToken) return;
       set({
         listing: { entries: res.entries, total: res.total, hasMore: res.hasMore, loading: false, error: null },
       });
       set((s) => ({ tabs: commitTabs(s, true) }));
       void get().refreshTags(res.entries.map((e) => e.path));
     } catch (err) {
+      if (myToken !== navToken) return;
       set({ listing: { ...emptyListing, loading: false, error: (err as Error).message } });
       set((s) => ({ tabs: commitTabs(s, true) }));
     }
@@ -643,6 +647,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   async reload() {
+    const myToken = ++navToken;
     const { view, settings, api } = get();
     if (!api) return;
     const offset = get().listing.entries.length;
@@ -654,6 +659,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
     }
     try {
       const res = await fetchView(get(), api, view, 0, settings);
+      if (myToken !== navToken) return;
       set({ listing: { entries: res.entries, total: res.total, hasMore: res.hasMore, loading: false, error: null } });
       // New epoch: every thumbnail re-reads its file, so edits show up immediately.
       set({ thumbEpoch: Date.now() });
@@ -664,12 +670,14 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   async loadMore() {
+    const myToken = ++navToken;
     const { listing, view, settings, api } = get();
     if (!api || listing.loading || !listing.hasMore) return;
     const offset = listing.entries.length;
     set({ listing: { ...listing, loading: true } });
     try {
       const res = await fetchView(get(), api, view, offset, settings);
+      if (myToken !== navToken) return;
       const seen = new Set(listing.entries.map((e) => e.path));
       const merged = [...listing.entries, ...res.entries.filter((e) => !seen.has(e.path))];
       set({ listing: { entries: merged, total: res.total, hasMore: res.hasMore, loading: false, error: null } });
