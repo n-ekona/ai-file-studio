@@ -1643,3 +1643,10 @@ body[data-dragging] .details-item { cursor: grabbing; }
 }
 .app-menu button:hover { background: var(--accent-soft); }
 .app-menu button.danger { color: var(--danger, #e2564a); }
+
+/* media clip / compress tools */
+.media-tools { margin-top: 8px; padding: 8px; border: 1px solid var(--border, #2a2f3a); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.media-tool-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.media-tool-row label { font-size: 12px; opacity: 0.8; }
+.media-tool-row input { width: 80px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border, #2a2f3a); background: var(--panel, #151922); color: inherit; }
+.media-tool-progress { font-size: 12px; display: flex; align-items: center; gap: 6px; opacity: 0.85; }
