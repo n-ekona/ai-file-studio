@@ -269,6 +269,7 @@ export interface AppEntry {
   size: number;
   mtime: number;
   shortcut: boolean;
+  manual?: boolean;
 }
 
 export interface ViewState {

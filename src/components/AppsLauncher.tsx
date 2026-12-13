@@ -39,21 +39,37 @@ function AppCard({ entry }: { entry: AppEntry }) {
   const api = useStudio((s) => s.api);
   const icon = useAppIcon(entry);
   return (
-    <button
-      className="app-card"
-      title={`${entry.path}\n右クリックで場所を開く`}
-      onClick={() => void useStudio.getState().launchApp(entry.path)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        void api?.revealPath(entry.path);
-      }}
-    >
-      <span className="app-icon">
-        {icon ? <img src={icon} alt="" draggable={false} /> : <Icon name="file" size={22} />}
-      </span>
-      <span className="app-name">{entry.name}</span>
-      <span className="app-dir">{entry.dir}</span>
-    </button>
+    <div className="app-card-wrap">
+      <button
+        className="app-card"
+        title={`${entry.path}
+右クリックで場所を開く`}
+        onClick={() => void useStudio.getState().launchApp(entry.path)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          void api?.revealPath(entry.path);
+        }}
+      >
+        <span className="app-icon">
+          {icon ? <img src={icon} alt="" draggable={false} /> : <Icon name="file" size={22} />}
+        </span>
+        <span className="app-name">{entry.name}</span>
+        <span className="app-dir">{entry.dir}</span>
+        {entry.manual ? <span className="app-manual">手動</span> : null}
+      </button>
+      {entry.manual ? (
+        <button
+          className="app-remove"
+          title="一覧から削除"
+          onClick={(e) => {
+            e.stopPropagation();
+            void useStudio.getState().removeApp(entry.path);
+          }}
+        >
+          <Icon name="x" size={11} />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -112,6 +128,16 @@ export function AppsLauncher() {
             </button>
           ))}
         </div>
+        <button
+          className="btn ghost small"
+          onClick={async () => {
+            const paths = await useStudio.getState().api?.pickFiles();
+            if (!paths || !paths.length) return;
+            for (const pp of paths) await useStudio.getState().addApp(pp);
+          }}
+        >
+          手動で追加
+        </button>
         <button className="btn ghost small" disabled={loading} onClick={() => void useStudio.getState().loadApps(true)}>
           {loading ? "スキャン中…" : "再スキャン"}
         </button>

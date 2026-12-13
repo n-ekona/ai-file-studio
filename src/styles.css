@@ -1476,6 +1476,9 @@ body[data-dragging] .details-item { cursor: grabbing; }
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: 10px;
 }
+.app-card-wrap {
+  position: relative;
+}
 .app-card {
   display: flex;
   flex-direction: column;
@@ -1487,6 +1490,33 @@ body[data-dragging] .details-item { cursor: grabbing; }
   border-radius: var(--radius);
   text-align: center;
   overflow: hidden;
+  width: 100%;
+  cursor: pointer;
+}
+.app-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.app-card-wrap:hover .app-remove { opacity: 1; }
+.app-manual {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
 }
 .app-card:hover { border-color: var(--accent); background: var(--accent-soft); }
 .app-icon {

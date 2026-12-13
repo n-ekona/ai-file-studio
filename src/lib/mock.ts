@@ -379,6 +379,12 @@ export function createMockApi(): StudioApi {
     async appIcon() {
       return null;
     },
+    async addApp(_path) {
+      throw new Error("アプリの手動追加はデスクトップ版でのみ利用できます。");
+    },
+    async removeApp(_path) {
+      return false;
+    },
     async bootstrap() {
       const data: BootstrapData = {
         platform: "browser",

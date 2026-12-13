@@ -119,6 +119,8 @@ interface StudioState {
   loadApps(force?: boolean): Promise<void>;
   setAppsSort(sort: "name" | "date" | "dir"): void;
   launchApp(path: string): Promise<void>;
+  addApp(path: string): Promise<void>;
+  removeApp(path: string): Promise<void>;
   openTag(tag: string): Promise<void>;
   openQuery(query: SearchQuery, label: string): Promise<void>;
   openPaths(paths: string[], label: string, query?: SearchQuery): Promise<void>;
@@ -644,6 +646,35 @@ export const useStudio = create<StudioState>()((set, get) => ({
   async launchApp(path) {
     try {
       await get().api?.openPath(path);
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async addApp(path) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      const entry = await api.addApp(path);
+      const apps = get().apps;
+      if (!apps.some((a) => a.path.toLowerCase() === entry.path.toLowerCase())) {
+        set({ apps: [...apps, entry].sort((a, b) => a.name.localeCompare(b.name, "ja")) });
+      }
+      get().toast(`「${entry.name}」を追加しました`, "success");
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async removeApp(path) {
+    const api = get().api;
+    if (!api) return;
+    try {
+      const ok = await api.removeApp(path);
+      if (ok) {
+        set({ apps: get().apps.filter((a) => a.path.toLowerCase() !== path.toLowerCase()) });
+        get().toast("一覧から削除しました", "success");
+      }
     } catch (err) {
       get().toast((err as Error).message, "error");
     }

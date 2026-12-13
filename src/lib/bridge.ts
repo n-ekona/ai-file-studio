@@ -54,6 +54,8 @@ export interface StudioApi {
   stat(paths: string[]): Promise<FileEntry[]>;
   listApps(force?: boolean): Promise<{ apps: AppEntry[]; scannedAt: number; cached: boolean }>;
   appIcon(path: string): Promise<string | null>;
+  addApp(path: string): Promise<AppEntry>;
+  removeApp(path: string): Promise<boolean>;
   drives(): Promise<string[]>;
   diskUsage(path: string): Promise<DiskUsage | null>;
   folderSize(

@@ -13,7 +13,7 @@ import os from "node:os";
 
 import { StudioDb } from "./services/db.mjs";
 import * as fsSvc from "./services/fs-service.mjs";
-import { listApps } from "./services/apps-service.mjs";
+import { listApps, addManualApp, removeManualApp } from "./services/apps-service.mjs";
 import { mimeOf } from "./services/kinds.mjs";
 import { ThumbnailService } from "./services/thumbnails.mjs";
 import { scanRoot } from "./services/indexer.mjs";
@@ -565,6 +565,8 @@ function registerIpc() {
       return null;
     }
   });
+  handle("apps:add", async (args) => addManualApp({ filePath: args?.path, cacheDir: app.getPath("userData") }));
+  handle("apps:remove", async (args) => removeManualApp({ filePath: args?.path, cacheDir: app.getPath("userData") }));
   handle("fs:clearCache", async () => {
     fsSvc.clearCaches();
     return true;
