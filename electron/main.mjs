@@ -13,7 +13,7 @@ import os from "node:os";
 
 import { StudioDb } from "./services/db.mjs";
 import * as fsSvc from "./services/fs-service.mjs";
-import { listApps, addManualApp, removeManualApp } from "./services/apps-service.mjs";
+import { listApps, removeApp, saveAppFolders, scanAppFolder } from "./services/apps-service.mjs";
 import { mimeOf } from "./services/kinds.mjs";
 import { ThumbnailService } from "./services/thumbnails.mjs";
 import { scanRoot } from "./services/indexer.mjs";
@@ -565,8 +565,13 @@ function registerIpc() {
       return null;
     }
   });
-  handle("apps:add", async (args) => addManualApp({ filePath: args?.path, cacheDir: app.getPath("userData") }));
-  handle("apps:remove", async (args) => removeManualApp({ filePath: args?.path, cacheDir: app.getPath("userData") }));
+  handle("apps:scanFolder", async (args) =>
+    scanAppFolder({ folderPath: args?.path, cacheDir: app.getPath("userData") }),
+  );
+  handle("apps:remove", async (args) => removeApp({ filePath: args?.path, cacheDir: app.getPath("userData") }));
+  handle("apps:saveFolders", async (args) =>
+    saveAppFolders({ folders: args?.folders, cacheDir: app.getPath("userData") }),
+  );
   handle("fs:clearCache", async () => {
     fsSvc.clearCaches();
     return true;
@@ -895,6 +900,17 @@ function registerIpc() {
     services.win?.close();
     return true;
   });
+  handle("win:pos", async () => {
+    const win = services.win;
+    if (!win || win.isDestroyed()) return null;
+    try {
+      const cb = win.getContentBounds();
+      const d = screen.getDisplayMatching(cb);
+      return { x: cb.x - d.bounds.x, y: cb.y - d.bounds.y, sw: d.bounds.width, sh: d.bounds.height };
+    } catch {
+      return null;
+    }
+  });
   handle("win:state", async () => ({
     maximized: Boolean(services.win?.isMaximized()),
     fullscreen: Boolean(services.win?.isFullScreen()),
@@ -1038,8 +1054,10 @@ function saveWindowState(win) {
   }
 }
 
-// Liquid glass shows the real desktop behind the window: Windows 11 acrylic blurs it.
-// The other themes keep the opaque dark backdrop.
+// Liquid glass paints and blurs the desktop wallpaper in the page, so the window
+// keeps one opaque backdrop. The Windows acrylic material is not used: Windows drops
+// it whenever the window loses focus, which changed the whole look on an outside
+// click. Every theme now keeps an opaque dark background.
 const appliedWindowThemes = new WeakMap();
 
 function applyWindowTheme(win, theme, { force = false } = {}) {
@@ -1048,16 +1066,14 @@ function applyWindowTheme(win, theme, { force = false } = {}) {
   // made the liquid glass blink, so skip repeats unless a state change needs them.
   if (!force && appliedWindowThemes.get(win) === theme) return;
   appliedWindowThemes.set(win, theme);
-  const glass = theme === "glass";
   try {
-    win.setBackgroundColor(glass ? "#00000000" : "#0d0f13");
+    win.setBackgroundColor("#0d0f13");
   } catch {
     /* theme is best-effort */
   }
   if (process.platform === "win32" && typeof win.setBackgroundMaterial === "function") {
-    const material = glass ? "acrylic" : "none";
     try {
-      win.setBackgroundMaterial(material);
+      win.setBackgroundMaterial("none");
     } catch {
       /* older Windows builds reject the material */
     }
@@ -1080,8 +1096,6 @@ function appIconPath() {
 
 function createWindow() {
   const saved = readWindowState();
-  const theme = readSettings(services.db).theme || "dark";
-  const glass = theme === "glass";
   const win = new BrowserWindow({
     width: saved?.width ?? 1500,
     height: saved?.height ?? 940,
@@ -1093,11 +1107,10 @@ function createWindow() {
     // Do NOT set transparent: true here. On Windows Electron then drops
     // WS_THICKFRAME, and the window stops being handled as a normal window:
     // no Aero Snap, no drag/double-click maximize, no proper placement.
-    // Acrylic still shows: an all-zero background color lets the system backdrop
-    // through without the transparent-window path.
-    backgroundColor: glass ? "#00000000" : "#0d0f13",
-    // Acrylic blurs the desktop behind the window; only the glass theme wants that.
-    ...(process.platform === "win32" ? { backgroundMaterial: glass ? "acrylic" : "none" } : {}),
+    backgroundColor: "#0d0f13",
+    // The liquid glass theme draws its own blurred backdrop in the page, so no
+    // system material is used (it disappears when the window loses focus).
+    ...(process.platform === "win32" ? { backgroundMaterial: "none" } : {}),
     show: false,
     title: "AI File Studio",
     icon: appIconPath(),

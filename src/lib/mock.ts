@@ -374,16 +374,19 @@ export function createMockApi(): StudioApi {
     isDesktop: false,
     platform: "browser",
     async listApps() {
-      return { apps: [], scannedAt: 0, cached: false };
+      return { apps: [], folders: [], scannedAt: 0, cached: false };
     },
     async appIcon() {
       return null;
     },
-    async addApp(_path) {
-      throw new Error("アプリの手動追加はデスクトップ版でのみ利用できます。");
+    async scanAppFolder(_path) {
+      throw new Error("アプリの追加はデスクトップ版でのみ利用できます。");
     },
     async removeApp(_path) {
       return false;
+    },
+    async saveAppFolders(folders) {
+      return folders;
     },
     async bootstrap() {
       const data: BootstrapData = {
@@ -535,6 +538,9 @@ export function createMockApi(): StudioApi {
     },
     async clearFsCache() {
       return true;
+    },
+    async winPos() {
+      return { x: 0, y: 0, sw: 1280, sh: 800 };
     },
     async wallpaper() {
       return null;

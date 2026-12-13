@@ -1,12 +1,15 @@
 // Application launcher scan: one pass over the usual install folders and the Start
 // menu, so the UI can list programs as cards instead of searching folder by folder.
+// A user-chosen folder is scanned too, which is the main way apps get added.
 import fsp from "node:fs/promises";
 import path from "node:path";
 
 const MAX_APPS = 3000;
 const MAX_DEPTH_FILES = 3;
 const MAX_DEPTH_MENU = 6;
+const MAX_DEPTH_PICKED = 6;
 const TIME_BUDGET_MS = 8000;
+const PICK_BUDGET_MS = 20000;
 const CACHE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 /** Folders that never hold a program the user starts. */
@@ -82,7 +85,9 @@ async function walk(root, deadline) {
         continue;
       }
       const ext = path.extname(lower);
-      if (root.kind === "menu" ? ext !== ".lnk" && ext !== ".exe" : ext !== ".exe") continue;
+      // "files" roots hold programs only; menu and picked-folder roots also take shortcuts.
+      const ok = root.kind === "files" ? ext === ".exe" : ext === ".lnk" || ext === ".exe";
+      if (!ok) continue;
       if (SKIP_FILE.test(lower)) continue;
       // Files such as "[.exe" carry no real name and would show as a blank card.
       if (!/[\p{L}\p{N}]/u.test(path.basename(lower, ext))) continue;
@@ -92,13 +97,33 @@ async function walk(root, deadline) {
   return found;
 }
 
+function lower(value) {
+  return String(value || "").toLowerCase();
+}
+
+async function entryFor(full, extra = {}) {
+  const info = await fsp.stat(full);
+  const ext = path.extname(full).slice(1).toLowerCase();
+  return {
+    id: full,
+    path: full,
+    name: cleanName(full),
+    dir: path.dirname(full),
+    ext,
+    size: info.size,
+    mtime: info.mtimeMs,
+    shortcut: ext === "lnk",
+    ...extra,
+  };
+}
+
 /**
  * List startable programs. The result is cached on disk for half a day, because a
  * full scan of Program Files takes a moment and the list rarely changes.
  */
 export async function listApps({ force = false, cacheDir = "" } = {}) {
   const cacheFile = cacheDir ? path.join(cacheDir, "apps-cache.json") : "";
-  const manual = await listManualApps(cacheDir);
+  const store = await readStore(cacheDir);
 
   // Try the on-disk cache first, unless a fresh scan was requested.
   let apps = null;
@@ -132,26 +157,14 @@ export async function listApps({ force = false, cacheDir = "" } = {}) {
         continue;
       }
       for (const full of await walk(root, deadline)) {
-        const key = full.toLowerCase();
+        const key = lower(full);
         if (seen.has(key)) continue;
         seen.add(key);
-        let info;
         try {
-          info = await fsp.stat(full);
+          apps.push(await entryFor(full));
         } catch {
-          continue;
+          // A file deleted during the scan simply drops out.
         }
-        const ext = path.extname(full).slice(1).toLowerCase();
-        apps.push({
-          id: full,
-          path: full,
-          name: cleanName(full),
-          dir: path.dirname(full),
-          ext,
-          size: info.size,
-          mtime: info.mtimeMs,
-          shortcut: ext === "lnk",
-        });
       }
     }
     scannedAt = Date.now();
@@ -161,86 +174,133 @@ export async function listApps({ force = false, cacheDir = "" } = {}) {
     cached = false;
   }
 
-  // Merge manually added apps (dedup by path).
-  const seenPaths = new Set(apps.map((a) => String(a?.path || "").toLowerCase()));
-  const merged = [...apps];
-  for (const m of manual) {
-    const key = String(m?.path || "").toLowerCase();
-    if (!key || seenPaths.has(key)) continue;
+  // Apps the user removed by hand stay out of the list; added ones join it.
+  const hidden = new Set(store.hidden.map(lower));
+  const seenPaths = new Set();
+  const merged = [];
+  for (const app of apps) {
+    const key = lower(app?.path);
+    if (!key || hidden.has(key) || seenPaths.has(key)) continue;
+    seenPaths.add(key);
+    merged.push(app);
+  }
+  for (const m of store.manual) {
+    const key = lower(m?.path);
+    if (!key || hidden.has(key) || seenPaths.has(key)) continue;
     seenPaths.add(key);
     merged.push(m);
   }
-  merged.sort((a, b) => a.name.localeCompare(b.name, "ja"));
-  return { apps: merged, scannedAt, cached };
+  merged.sort((a, b) => String(a.name).localeCompare(String(b.name), "ja"));
+  return { apps: merged, folders: store.folders, scannedAt, cached };
 }
 
+// ---------------------------------------------------------------- app store
+// The user's own data lives in apps-store.json under the user data dir:
+//   manual  - apps found by scanning a folder the user picked
+//   hidden  - apps the user deleted from the list
+//   folders - folders the user made to group apps (paths inside)
 
-// ---------------------------------------------------------------- manual apps
-// Apps the user adds by hand (exe / lnk outside the scan roots, or missed by the
-// scan). Persisted in manual-apps.json under the user data dir.
+const STORE_FILE = "apps-store.json";
+const LEGACY_MANUAL_FILE = "manual-apps.json";
 
-const MANUAL_FILE = "manual-apps.json";
+function emptyStore() {
+  return { manual: [], hidden: [], folders: [] };
+}
 
-async function readManualApps(cacheDir) {
-  const cacheFile = cacheDir ? path.join(cacheDir, MANUAL_FILE) : "";
-  if (!cacheFile) return [];
+async function readStore(cacheDir) {
+  const file = cacheDir ? path.join(cacheDir, STORE_FILE) : "";
+  if (!file) return emptyStore();
   try {
-    const raw = JSON.parse(await fsp.readFile(cacheFile, "utf8"));
-    return Array.isArray(raw?.apps) ? raw.apps : [];
+    const raw = JSON.parse(await fsp.readFile(file, "utf8"));
+    return {
+      manual: Array.isArray(raw?.manual) ? raw.manual : [],
+      hidden: Array.isArray(raw?.hidden) ? raw.hidden.map(String) : [],
+      folders: Array.isArray(raw?.folders) ? raw.folders.filter((f) => f && typeof f.id === "string") : [],
+    };
   } catch {
-    return [];
+    // Migrate the older manual-apps.json, which held only hand-added entries.
+    try {
+      const old = JSON.parse(await fsp.readFile(path.join(cacheDir, LEGACY_MANUAL_FILE), "utf8"));
+      if (Array.isArray(old?.apps)) return { ...emptyStore(), manual: old.apps };
+    } catch {
+      /* no store yet */
+    }
+    return emptyStore();
   }
 }
 
-export async function listManualApps(cacheDir) {
-  return readManualApps(cacheDir);
+async function writeStore(cacheDir, store) {
+  const file = cacheDir ? path.join(cacheDir, STORE_FILE) : "";
+  if (!file) return;
+  await fsp.writeFile(file, JSON.stringify(store));
 }
 
-async function writeManualApps(cacheDir, apps) {
-  const cacheFile = cacheDir ? path.join(cacheDir, MANUAL_FILE) : "";
-  if (!cacheFile) return;
-  await fsp.writeFile(cacheFile, JSON.stringify({ apps }));
-}
+/**
+ * Scan one folder the user picked and keep every program inside it. This replaces
+ * adding apps one file at a time: one pick covers a whole install folder.
+ */
+export async function scanAppFolder({ folderPath, cacheDir }) {
+  const root = path.resolve(String(folderPath || ""));
+  const st = await fsp.stat(root).catch(() => null);
+  if (!st || !st.isDirectory()) throw new Error("フォルダが見つかりません");
 
-async function buildAppEntry(full) {
-  const info = await fsp.stat(full);
-  const ext = path.extname(full).slice(1).toLowerCase();
-  return {
-    id: full,
-    path: full,
-    name: cleanName(full),
-    dir: path.dirname(full),
-    ext,
-    size: info.size,
-    mtime: info.mtimeMs,
-    shortcut: ext === "lnk",
-    manual: true,
-  };
-}
-
-export async function addManualApp({ filePath, cacheDir }) {
-  const full = path.resolve(String(filePath || ""));
-  const ext = path.extname(full).toLowerCase();
-  if (ext !== ".exe" && ext !== ".lnk") {
-    throw new Error("exe または lnk ファイルを選択してください");
+  const deadline = Date.now() + PICK_BUDGET_MS;
+  const found = await walk({ dir: root, kind: "picked", depth: MAX_DEPTH_PICKED }, deadline);
+  const store = await readStore(cacheDir);
+  const hidden = new Set(store.hidden.map(lower));
+  const known = new Set(store.manual.map((a) => lower(a?.path)));
+  const added = [];
+  for (const full of found) {
+    const key = lower(full);
+    if (wordless(full)) continue;
+    // Picking a folder is an explicit request, so a removed app comes back.
+    hidden.delete(key);
+    if (known.has(key)) continue;
+    known.add(key);
+    try {
+      const entry = await entryFor(full, { manual: true });
+      store.manual.push(entry);
+      added.push(entry);
+    } catch {
+      /* file moved away during the scan */
+    }
   }
-  const st = await fsp.stat(full);
-  if (!st.isFile()) throw new Error("ファイルが見つかりません");
-
-  const list = await readManualApps(cacheDir);
-  const existing = list.find((a) => String(a?.path || "").toLowerCase() === full.toLowerCase());
-  if (existing) return existing;
-
-  const entry = await buildAppEntry(full);
-  list.push(entry);
-  await writeManualApps(cacheDir, list);
-  return entry;
+  store.hidden = [...hidden];
+  await writeStore(cacheDir, store);
+  return { apps: added, total: found.length };
 }
 
-export async function removeManualApp({ filePath, cacheDir }) {
-  const list = await readManualApps(cacheDir);
-  const next = list.filter((a) => String(a?.path || "").toLowerCase() !== String(filePath || "").toLowerCase());
-  const removed = next.length !== list.length;
-  if (removed) await writeManualApps(cacheDir, next);
-  return removed;
+/** "[.exe" and friends carry no name and would show as a blank card. */
+function wordless(full) {
+  return !/[\p{L}\p{N}]/u.test(path.basename(full, path.extname(full)));
+}
+
+/** Drop an app from the list for good, and out of any folder that held it. */
+export async function removeApp({ filePath, cacheDir }) {
+  const target = lower(filePath);
+  if (!target) return false;
+  const store = await readStore(cacheDir);
+  store.manual = store.manual.filter((a) => lower(a?.path) !== target);
+  if (!store.hidden.some((p) => lower(p) === target)) store.hidden.push(String(filePath));
+  for (const f of store.folders) {
+    f.paths = (f.paths || []).filter((p) => lower(p) !== target);
+  }
+  await writeStore(cacheDir, store);
+  return true;
+}
+
+/** Replace the whole folder list; the renderer owns the arrangement. */
+export async function saveAppFolders({ folders, cacheDir }) {
+  const store = await readStore(cacheDir);
+  const list = Array.isArray(folders) ? folders : [];
+  const clean = list
+    .filter((f) => f && typeof f.id === "string" && f.id)
+    .map((f) => ({
+      id: String(f.id),
+      name: String(f.name || "フォルダ").slice(0, 60),
+      paths: [...new Set((Array.isArray(f.paths) ? f.paths : []).map(String))],
+    }));
+  store.folders = clean;
+  await writeStore(cacheDir, store);
+  return clean;
 }

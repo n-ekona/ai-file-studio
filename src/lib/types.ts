@@ -259,6 +259,13 @@ export interface ChatMessage {
   actionError?: string;
 }
 
+/** A folder the user makes in the app list to group apps. */
+export interface AppFolder {
+  id: string;
+  name: string;
+  paths: string[];
+}
+
 /** One row of the app launcher: an .exe file or a Start-menu shortcut. */
 export interface AppEntry {
   id: string;

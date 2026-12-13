@@ -1145,13 +1145,17 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"] body::before {
   content: "";
   position: fixed;
-  inset: 0;
+  /* The overhang hides the soft edge a blurred layer leaves at the window border. */
+  inset: -60px;
   z-index: 0;
   pointer-events: none;
-  /* Let Windows acrylic (the real desktop behind the window) show through. A
-     light uniform tint keeps text readable without misaligning a wallpaper
-     slice over the live desktop. */
-  background-color: rgba(15, 20, 27, calc(0.28 * var(--glass-veil, 1)));
+  background-color: #101620;
+  background-image: var(--glass-wallpaper, radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%));
+  background-repeat: no-repeat;
+  background-size: var(--glass-screen-w, calc(100vw + 120px)) var(--glass-screen-h, calc(100vh + 120px));
+  /* The image starts at the screen origin, so the window offset moves it. */
+  background-position: calc(60px - var(--glass-win-x, 0px)) calc(60px - var(--glass-win-y, 0px));
+  filter: blur(calc(var(--glass-blur, 36px) * 0.5)) saturate(1.2) brightness(var(--glass-bright, 0.9));
 }
 
 /* Only a thin scrim: readable text, backdrop still visible. */
@@ -1163,44 +1167,6 @@ body[data-dragging] .details-item { cursor: grabbing; }
   pointer-events: none;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-haze) * 0.16 * var(--glass-veil))), rgba(255, 255, 255, calc(var(--glass-haze) * 0.05 * var(--glass-veil)))),
-    linear-gradient(180deg, rgba(0, 0, 0, calc(0.05 + (1 - var(--glass-veil)) * 0.10)), rgba(0, 0, 0, calc(0.18 + (1 - var(--glass-veil)) * 0.14)));
-}
-/* Windows stops drawing the acrylic backdrop while the window is unfocused and
-   leaves a flat gray, which made the glass look opaque after clicking another
-   app. Paint the blurred desktop wallpaper in the page for that state only, so
-   the glass keeps its look while unfocused and the real desktop still shows
-   through while focused. */
-[data-theme="glass"][data-window="inactive"] body::before {
-  /* On blur Windows disables acrylic; instead of painting the blurred desktop
-     wallpaper (which made the panels look like liquid glass), keep a solid
-     dark backdrop so the window does not turn glassy when clicked outside. */
-  background-color: #0d0f13;
-  background-image: none;
-  filter: none;
-  transform: none;
-}
-
-[data-theme="glass"][data-window="inactive"] body { background: #0d0f13; }
-
-[data-theme="glass"][data-window="inactive"] .sidebar,
-[data-theme="glass"][data-window="inactive"] .toolbar,
-[data-theme="glass"][data-window="inactive"] .statusbar,
-[data-theme="glass"][data-window="inactive"] .right-panel,
-[data-theme="glass"][data-window="inactive"] .panel-bar,
-[data-theme="glass"][data-window="inactive"] .titlebar,
-[data-theme="glass"][data-window="inactive"] .tabbar,
-[data-theme="glass"][data-window="inactive"] .preview,
-[data-theme="glass"][data-window="inactive"] .app,
-[data-theme="glass"][data-window="inactive"] .workspace,
-[data-theme="glass"][data-window="inactive"] .center {
-  background-color: #0d0f13;
-  background-image: none;
-}
-
-[data-theme="glass"][data-window="inactive"] body::after {
-  /* Keep the glass identical whether or not the window has focus: changing the
-     scrim on blur made the glass look opaque when clicking tabs. */
-  background: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-haze) * 0.16 * var(--glass-veil))), rgba(255, 255, 255, calc(var(--glass-haze) * 0.05 * var(--glass-veil)))),
     linear-gradient(180deg, rgba(0, 0, 0, calc(0.05 + (1 - var(--glass-veil)) * 0.10)), rgba(0, 0, 0, calc(0.18 + (1 - var(--glass-veil)) * 0.14)));
 }
 [data-theme="glass"] #root { position: relative; z-index: 1; height: 100%; }
@@ -1271,6 +1237,14 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"] .card-thumb {
   background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 0.65));
+}
+
+/* The base modal scrim is a heavy dark wash; over glass it hid the whole window.
+   Use a light scrim with its own blur so the dialog still stands out. */
+[data-theme="glass"] .modal-overlay {
+  background: rgba(8, 11, 16, calc(0.14 + 0.30 * var(--glass-veil)));
+  backdrop-filter: blur(6px) saturate(140%);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
 }
 
 /* Sheets: dialogs and menus float above the glass. */
@@ -1568,3 +1542,104 @@ body[data-dragging] .details-item { cursor: grabbing; }
 }
 .apps-empty h3 { margin: 0; font-size: 14px; color: var(--text); }
 .apps-more { display: flex; justify-content: center; padding: 10px 0; }
+
+/* --- app list: user folders and per-card actions ------------------------- */
+.apps-folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 2px;
+}
+.app-folder {
+  position: relative;
+  min-width: 148px;
+}
+.app-folder-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 8px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+}
+.app-folder-main:hover { border-color: var(--accent); background: var(--accent-soft); }
+.app-folder-main .app-name { color: var(--text); }
+.app-folder-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+.app-folder-edit input {
+  width: 96px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.apps-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 6px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.app-actions {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 3px;
+}
+.app-actions .app-remove { position: static; }
+.app-folder:hover .app-remove { opacity: 1; }
+.app-menu {
+  position: absolute;
+  z-index: 30;
+  top: 24px;
+  right: 4px;
+  width: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .38);
+}
+.app-menu-title {
+  padding: 3px 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.app-menu-note {
+  padding: 3px 6px 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.app-menu button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.app-menu button:hover { background: var(--accent-soft); }
+.app-menu button.danger { color: var(--danger, #e2564a); }

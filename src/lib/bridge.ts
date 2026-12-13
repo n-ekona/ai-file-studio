@@ -1,5 +1,5 @@
 import type {
-  AppEntry, AiAction, AiAnalysisResult, BootstrapData, ChatMessage, DirListing, FileEntry, FileKind, FileTag,
+  AppEntry, AiAction, AppFolder, AiAnalysisResult, BootstrapData, ChatMessage, DirListing, FileEntry, FileKind, FileTag,
   LanStatus, OperationRecord, OrganizeOperation, Proposal, ProviderConfig, SearchQuery, SmartView,
   TagCount, Workspace,
 } from "./types";
@@ -48,14 +48,16 @@ export interface StudioApi {
   winState(): Promise<{ maximized: boolean; fullscreen: boolean }>;
   onWinState(cb: (s: { maximized: boolean; fullscreen: boolean }) => void): () => void;
   onWindowPos(cb: (s: { x: number; y: number; sw: number; sh: number }) => void): () => void;
+  winPos(): Promise<{ x: number; y: number; sw: number; sh: number } | null>;
 
   list(path: string, options?: Record<string, unknown>): Promise<DirListing>;
   listRoots(roots: string[], options?: Record<string, unknown>): Promise<DirListing>;
   stat(paths: string[]): Promise<FileEntry[]>;
-  listApps(force?: boolean): Promise<{ apps: AppEntry[]; scannedAt: number; cached: boolean }>;
+  listApps(force?: boolean): Promise<{ apps: AppEntry[]; folders: AppFolder[]; scannedAt: number; cached: boolean }>;
   appIcon(path: string): Promise<string | null>;
-  addApp(path: string): Promise<AppEntry>;
+  scanAppFolder(path: string): Promise<{ apps: AppEntry[]; total: number }>;
   removeApp(path: string): Promise<boolean>;
+  saveAppFolders(folders: AppFolder[]): Promise<AppFolder[]>;
   drives(): Promise<string[]>;
   diskUsage(path: string): Promise<DiskUsage | null>;
   folderSize(

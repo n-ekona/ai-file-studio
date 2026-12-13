@@ -1,6 +1,6 @@
 {
   "name": "ai-file-studio",
-  "version": "0.3.26",
+  "version": "0.3.27",
   "private": true,
   "description": "AI File Studio — AI-assisted file management for creators (Windows 11)",
   "main": "electron/main.mjs",

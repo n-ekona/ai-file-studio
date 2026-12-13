@@ -35,29 +35,6 @@ export default function App() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Windows paints an inactive acrylic window with a flat gray. Mark the focus state so
-  // the glass theme can show a dark scrim instead of that gray.
-  useEffect(() => {
-    const mark = (active: boolean) => {
-      document.documentElement.dataset.window = active ? "active" : "inactive";
-    };
-    // Default to active: a freshly opened window is normally focused, and the blur
-    // event will correct this if it is not. Defaulting to inactive painted the
-    // whole glass backdrop black on launch.
-    mark(true);
-    const onFocus = () => mark(true);
-    const onBlur = () => { setTimeout(() => { if (!document.hasFocus()) mark(false); }, 60); };
-    const onVisibility = () => mark(!document.hidden);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("blur", onBlur);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("blur", onBlur);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, []);
-
   useEffect(() => {
     void useStudio.getState().init();
   }, []);
@@ -72,9 +49,9 @@ export default function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
-  // The glass theme blurs a real backdrop: Windows acrylic cannot reach the client
-  // area without a transparent window, so the desktop wallpaper is painted in the
-  // page and the CSS filter blurs it.
+  // The liquid glass theme paints the desktop wallpaper in the page and blurs it
+  // with CSS. The window keeps one opaque background, so the look does not change
+  // when the window loses focus.
   useEffect(() => {
     if (!ready || !isDesktop || settings.theme !== "glass") return;
     const api = useStudio.getState().api;
@@ -86,45 +63,61 @@ export default function App() {
         .wallpaper()
         .then(async (url) => {
           if (!alive || !url) return;
-          // Revoke the previous blob URL before creating a new one.
-          if (objectUrl) {
-            URL.revokeObjectURL(objectUrl);
-            objectUrl = null;
-          }
           // A blob URL keeps the (large) data URL out of the CSS variable.
           const next = URL.createObjectURL(await (await fetch(url)).blob());
           if (!alive) {
             URL.revokeObjectURL(next);
             return;
           }
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
           objectUrl = next;
-          document.documentElement.style.setProperty("--glass-wallpaper", `url("${objectUrl}")`);
+          document.documentElement.style.setProperty("--glass-wallpaper", `url("${next}")`);
         })
         .catch(() => {
           /* keep the CSS gradient fallback */
         });
     };
     applyWallpaper();
-    // Re-read the wallpaper when the window regains focus, so a desktop wallpaper
-    // change made in Windows shows up without restarting the app.
+    // Re-read on focus, so a wallpaper change in Windows shows up without a restart.
     const onFocus = () => {
       if (alive) applyWallpaper();
     };
     window.addEventListener("focus", onFocus);
-    // Track the window's screen position so the glass backdrop follows the desktop
-    // (parallax) instead of staying centered in the window.
-    const offPos = api.onWindowPos?.((p) => {
+    // Align the wallpaper to the desktop: the visible part follows the window.
+    type Pos = { x: number; y: number; sw: number; sh: number };
+    const applyPos = (p: Pos) => {
       if (!alive) return;
       const el = document.documentElement;
-      el.style.setProperty("--glass-win-x", String(p.x));
-      el.style.setProperty("--glass-win-y", String(p.y));
+      el.style.setProperty("--glass-win-x", `${p.x}px`);
+      el.style.setProperty("--glass-win-y", `${p.y}px`);
       el.style.setProperty("--glass-screen-w", `${p.sw}px`);
       el.style.setProperty("--glass-screen-h", `${p.sh}px`);
+    };
+    // Ask once: the main process sends the position on ready-to-show, which can be
+    // before this listener exists, and a wrong offset puts the wallpaper off screen.
+    void api.winPos?.().then((p) => {
+      if (p) applyPos(p);
+    }).catch(() => {});
+    let pending: { x: number; y: number; sw: number; sh: number } | null = null;
+    let timer: number | null = null;
+    const flush = () => {
+      timer = null;
+      if (!alive || !pending) return;
+      applyPos(pending);
+      pending = null;
+    };
+    const offPos = api.onWindowPos?.((p) => {
+      if (!alive) return;
+      pending = p;
+      // Repainting a full-window blur on every pixel of a drag is slow, so the
+      // position follows at a steady, lower rate.
+      if (timer === null) timer = window.setTimeout(flush, 90);
     });
     return () => {
       alive = false;
       window.removeEventListener("focus", onFocus);
       if (offPos) offPos();
+      if (timer !== null) window.clearTimeout(timer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [ready, settings.theme]);

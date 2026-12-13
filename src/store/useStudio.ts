@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { StudioApi } from "../lib/bridge";
 import { getApi, isDesktop } from "../lib/bridge";
 import type {
-  AiProgress, AppEntry, AppSettings, BootstrapData, ChatMessage, FileEntry, FileTag, OperationRecord,
+  AiProgress, AppEntry, AppFolder, AppSettings, BootstrapData, ChatMessage, FileEntry, FileTag, OperationRecord,
   OrganizeOperation, Proposal, ProviderConfig, ScanProgress, SearchQuery, SmartView, ViewState, Workspace,
   VirtualFolder,
 } from "../lib/types";
@@ -68,6 +68,7 @@ interface StudioState {
   clipboard: { paths: string[]; cut: boolean };
   lastClicked: string | null;
   apps: AppEntry[];
+  appFolders: AppFolder[];
   appsLoading: boolean;
   appsScannedAt: number;
   appsSort: "name" | "date" | "dir";
@@ -119,8 +120,13 @@ interface StudioState {
   loadApps(force?: boolean): Promise<void>;
   setAppsSort(sort: "name" | "date" | "dir"): void;
   launchApp(path: string): Promise<void>;
-  addApp(path: string): Promise<void>;
+  addAppsFromFolders(paths: string[]): Promise<void>;
   removeApp(path: string): Promise<void>;
+  moveAppToFolder(path: string, folderId: string | null): Promise<void>;
+  createAppFolder(name: string): Promise<void>;
+  renameAppFolder(id: string, name: string): Promise<void>;
+  deleteAppFolder(id: string): Promise<void>;
+  saveAppFolders(folders: AppFolder[]): Promise<void>;
   openTag(tag: string): Promise<void>;
   openQuery(query: SearchQuery, label: string): Promise<void>;
   openPaths(paths: string[], label: string, query?: SearchQuery): Promise<void>;
@@ -444,16 +450,11 @@ export function applyGlassVars(s: {
   // 背景の透明度: 100% removes the glass veil, so the desktop shows through.
   const veil = (100 - clear) / 100;
   el.style.setProperty("--glass-veil", veil.toFixed(3));
-  // Also write the derived filter variables directly so a slider change always
-  // re-paints the backdrop-filter (some engines do not re-evaluate nested vars).
+  // Only the sheet filter has a consumer (dialogs and menus). Writing the other
+  // blur filters set inline styles that no rule read, on every slider move.
   const blurScale = veil <= 0.02 ? 0 : veil;
-  const bf = Math.round(b * blurScale);
   const filtersOff = veil <= 0.02;
-  el.style.setProperty("--glass-filter", filtersOff ? "none" : `blur(${bf}px) saturate(170%) brightness(${br})`);
-  el.style.setProperty("--glass-filter-soft", filtersOff ? "none" : `blur(${Math.round(b * 0.84 * blurScale)}px) saturate(170%) brightness(${br})`);
-  el.style.setProperty("--glass-filter-tile", filtersOff ? "none" : `blur(${Math.round(b * 0.62 * blurScale)}px) saturate(170%) brightness(${br + 0.04})`);
   el.style.setProperty("--glass-filter-sheet", filtersOff ? "none" : `blur(${Math.round(b * 1.28 * blurScale)}px) saturate(180%) brightness(${br - 0.08})`);
-  el.style.setProperty("--glass-filter-control", filtersOff ? "none" : `blur(${Math.round(b * 0.72 * blurScale)}px) saturate(170%) brightness(${br + 0.04})`);
   // No forced reflow here: dragging a slider fires this on every input, and reading
   // offsetHeight made Chromium lay the whole window out each time.
 }
@@ -470,6 +471,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
   clipboard: { paths: [], cut: false },
   lastClicked: null,
   apps: [],
+  appFolders: [],
   appsLoading: false,
   appsScannedAt: 0,
   appsSort: "name",
@@ -629,7 +631,12 @@ export const useStudio = create<StudioState>()((set, get) => ({
     set({ appsLoading: true });
     try {
       const res = await api.listApps(force);
-      set({ apps: res.apps, appsScannedAt: res.scannedAt, appsLoading: false });
+      set({
+        apps: res.apps,
+        appFolders: res.folders || [],
+        appsScannedAt: res.scannedAt,
+        appsLoading: false,
+      });
     } catch (err) {
       set({ appsLoading: false });
       get().toast((err as Error).message, "error");
@@ -649,19 +656,77 @@ export const useStudio = create<StudioState>()((set, get) => ({
     }
   },
 
-  async addApp(path) {
+  async addAppsFromFolders(paths) {
     const api = get().api;
+    if (!api || !paths?.length) return;
+    set({ appsLoading: true });
+    try {
+      let added = 0;
+      let found = 0;
+      for (const dir of paths) {
+        const res = await api.scanAppFolder(dir);
+        added += res.apps.length;
+        found += res.total;
+      }
+      set({ appsLoading: false });
+      await get().loadApps(false);
+      get().toast(
+        added
+          ? `${added}件のアプリを追加しました`
+          : `${found}件のファイルを調べましたが、追加するアプリはありませんでした`,
+        added ? "success" : "info",
+      );
+    } catch (err) {
+      set({ appsLoading: false });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async saveAppFolders(folders) {
+    const api = get().api;
+    set({ appFolders: folders });
     if (!api) return;
     try {
-      const entry = await api.addApp(path);
-      const apps = get().apps;
-      if (!apps.some((a) => a.path.toLowerCase() === entry.path.toLowerCase())) {
-        set({ apps: [...apps, entry].sort((a, b) => a.name.localeCompare(b.name, "ja")) });
-      }
-      get().toast(`「${entry.name}」を追加しました`, "success");
+      const saved = await api.saveAppFolders(folders);
+      set({ appFolders: saved });
     } catch (err) {
       get().toast((err as Error).message, "error");
     }
+  },
+
+  async createAppFolder(name) {
+    const clean = name.trim();
+    if (!clean) return;
+    const folder: AppFolder = {
+      id: `af_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name: clean.slice(0, 60),
+      paths: [],
+    };
+    await get().saveAppFolders([...get().appFolders, folder]);
+  },
+
+  async renameAppFolder(id, name) {
+    const clean = name.trim();
+    if (!clean) return;
+    await get().saveAppFolders(
+      get().appFolders.map((f) => (f.id === id ? { ...f, name: clean.slice(0, 60) } : f)),
+    );
+  },
+
+  async deleteAppFolder(id) {
+    await get().saveAppFolders(get().appFolders.filter((f) => f.id !== id));
+  },
+
+  async moveAppToFolder(path, folderId) {
+    const key = path.toLowerCase();
+    if (folderId && !get().appFolders.some((f) => f.id === folderId)) return;
+    await get().saveAppFolders(
+      get().appFolders.map((f) => {
+        const paths = f.paths.filter((p) => p.toLowerCase() !== key);
+        if (f.id === folderId) paths.push(path);
+        return { ...f, paths };
+      }),
+    );
   },
 
   async removeApp(path) {
@@ -670,7 +735,14 @@ export const useStudio = create<StudioState>()((set, get) => ({
     try {
       const ok = await api.removeApp(path);
       if (ok) {
-        set({ apps: get().apps.filter((a) => a.path.toLowerCase() !== path.toLowerCase()) });
+        const key = path.toLowerCase();
+        set({
+          apps: get().apps.filter((a) => a.path.toLowerCase() !== key),
+          appFolders: get().appFolders.map((f) => ({
+            ...f,
+            paths: f.paths.filter((p) => p.toLowerCase() !== key),
+          })),
+        });
         get().toast("一覧から削除しました", "success");
       }
     } catch (err) {
