@@ -82,10 +82,6 @@ export function AppsLauncher() {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE);
 
-  useEffect(() => {
-    if (!apps.length) void useStudio.getState().loadApps();
-  }, [apps.length]);
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = q

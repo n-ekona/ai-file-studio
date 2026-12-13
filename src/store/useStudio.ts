@@ -620,9 +620,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   async openApps() {
-    const p = get().navigate({ kind: "apps", label: "アプリ" });
-    if (!get().apps.length) void get().loadApps();
-    return p;
+    return get().navigate({ kind: "apps", label: "アプリ" });
   },
 
   async loadApps(force = false) {

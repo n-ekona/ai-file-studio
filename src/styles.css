@@ -1171,17 +1171,30 @@ body[data-dragging] .details-item { cursor: grabbing; }
    the glass keeps its look while unfocused and the real desktop still shows
    through while focused. */
 [data-theme="glass"][data-window="inactive"] body::before {
-  background-color: rgba(15, 20, 27, calc(0.28 * var(--glass-veil, 1)));
-  background-image: var(--glass-wallpaper,
-    radial-gradient(900px 700px at 18% 12%, rgba(64, 132, 255, 0.40), transparent 65%),
-    radial-gradient(800px 650px at 82% 78%, rgba(168, 96, 255, 0.32), transparent 62%),
-    radial-gradient(700px 600px at 70% 10%, rgba(0, 200, 190, 0.20), transparent 60%),
-    linear-gradient(160deg, #101722, #1b2433 55%, #0c1016));
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  filter: blur(var(--glass-blur)) saturate(165%) brightness(var(--glass-bright));
-  transform: scale(1.08);
+  /* On blur Windows disables acrylic; instead of painting the blurred desktop
+     wallpaper (which made the panels look like liquid glass), keep a solid
+     dark backdrop so the window does not turn glassy when clicked outside. */
+  background-color: #0d0f13;
+  background-image: none;
+  filter: none;
+  transform: none;
+}
+
+[data-theme="glass"][data-window="inactive"] body { background: #0d0f13; }
+
+[data-theme="glass"][data-window="inactive"] .sidebar,
+[data-theme="glass"][data-window="inactive"] .toolbar,
+[data-theme="glass"][data-window="inactive"] .statusbar,
+[data-theme="glass"][data-window="inactive"] .right-panel,
+[data-theme="glass"][data-window="inactive"] .panel-bar,
+[data-theme="glass"][data-window="inactive"] .titlebar,
+[data-theme="glass"][data-window="inactive"] .tabbar,
+[data-theme="glass"][data-window="inactive"] .preview,
+[data-theme="glass"][data-window="inactive"] .app,
+[data-theme="glass"][data-window="inactive"] .workspace,
+[data-theme="glass"][data-window="inactive"] .center {
+  background-color: #0d0f13;
+  background-image: none;
 }
 
 [data-theme="glass"][data-window="inactive"] body::after {
