@@ -549,9 +549,12 @@ export function createMockApi(): StudioApi {
       return true;
     },
     async winPos() {
-      return { x: 0, y: 0, sw: 1280, sh: 800 };
+      return { wx: 0, wy: 0, dx: 0, dy: 0, dw: 1280, dh: 800, vx: 0, vy: 0, vw: 1280, vh: 800, scale: 1, style: 10, tile: false };
     },
     async wallpaper() {
+      return null;
+    },
+    async captureGlass() {
       return null;
     },
     async copyText(text) {

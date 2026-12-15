@@ -49,110 +49,90 @@ export default function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
-  // The liquid glass theme paints the desktop wallpaper in the page and blurs it
-  // with CSS. The window keeps one opaque background, so the look does not change
-  // when the window loses focus.
+  // Liquid glass: while the window has focus, Windows acrylic blurs the real desktop
+  // (other windows too) behind the window. Windows turns acrylic off when the window
+  // loses focus, so the page then shows a blurred screen capture of what is behind it.
+  // The capture is retaken on blur and kept fresh while focused.
   useEffect(() => {
     if (!ready || !isDesktop || settings.theme !== "glass") return;
     const api = useStudio.getState().api;
     if (!api) return;
     let alive = true;
     let objectUrl: string | null = null;
-    type Pos = { x: number; y: number; sw: number; sh: number };
-    let imageW = 0;
-    let imageH = 0;
-    let lastPos: Pos | null = null;
-    // Align the wallpaper to the desktop: the visible part follows the window.
-    // Crop it to the screen with its own aspect ratio (Windows "Fill" style)
-    // instead of stretching it to the screen size.
-    const applyPos = (p: Pos) => {
-      if (!alive) return;
-      lastPos = p;
-      const el = document.documentElement;
-      let bw = p.sw;
-      let bh = p.sh;
-      if (imageW > 0 && imageH > 0) {
-        const scale = Math.max(p.sw / imageW, p.sh / imageH);
-        bw = imageW * scale;
-        bh = imageH * scale;
+    let timer: number | null = null;
+    let refreshTimer: number | null = null;
+    const root = document.documentElement;
+    const setFocus = (focused: boolean) => root.setAttribute("data-win-focus", focused ? "true" : "false");
+    setFocus(document.hasFocus());
+    const captureBackdrop = async () => {
+      try {
+        const shot = await api.captureGlass?.();
+        if (!alive || !shot) return;
+        const next = URL.createObjectURL(await (await fetch(shot.data)).blob());
+        if (!alive) {
+          URL.revokeObjectURL(next);
+          return;
+        }
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = next;
+        const scale = shot.scale || 1;
+        root.style.setProperty("--glass-shot", `url("${next}")`);
+        root.style.setProperty("--glass-shot-w", `${shot.dw / scale}px`);
+        root.style.setProperty("--glass-shot-h", `${shot.dh / scale}px`);
+        root.style.setProperty("--glass-shot-x", `${60 + (shot.dx - shot.wx) / scale}px`);
+        root.style.setProperty("--glass-shot-y", `${60 + (shot.dy - shot.wy) / scale}px`);
+      } catch {
+        /* keep the previous backdrop or the CSS gradient */
       }
-      const offX = (p.sw - bw) / 2;
-      const offY = (p.sh - bh) / 2;
-      el.style.setProperty("--glass-win-x", `${p.x}px`);
-      el.style.setProperty("--glass-win-y", `${p.y}px`);
-      el.style.setProperty("--glass-screen-w", `${p.sw}px`);
-      el.style.setProperty("--glass-screen-h", `${p.sh}px`);
-      el.style.setProperty("--glass-bg-w", `${bw}px`);
-      el.style.setProperty("--glass-bg-h", `${bh}px`);
-      el.style.setProperty("--glass-bg-x", `${60 - p.x + offX}px`);
-      el.style.setProperty("--glass-bg-y", `${60 - p.y + offY}px`);
     };
-    const applyWallpaper = () => {
-      void api
-        .wallpaper()
-        .then(async (url) => {
-          if (!alive || !url) return;
-          // A blob URL keeps the (large) data URL out of the CSS variable.
-          const next = URL.createObjectURL(await (await fetch(url)).blob());
-          if (!alive) {
-            URL.revokeObjectURL(next);
-            return;
-          }
-          // Read the real image size so the backdrop is cropped, not stretched.
-          const probe = new Image();
-          probe.src = next;
-          try {
-            await probe.decode();
-          } catch {
-            /* no size: keep the stretch fallback */
-          }
-          if (!alive) {
-            URL.revokeObjectURL(next);
-            return;
-          }
-          imageW = probe.naturalWidth;
-          imageH = probe.naturalHeight;
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
-          objectUrl = next;
-          document.documentElement.style.setProperty("--glass-wallpaper", `url("${next}")`);
-          if (lastPos) applyPos(lastPos);
-        })
-        .catch(() => {
-          /* keep the CSS gradient fallback */
-        });
+    // Keep a recent snapshot ready so the switch on blur is instant.
+    void captureBackdrop();
+    // Moving or resizing the window changes which slice of the screen is behind it.
+    let moveTimer: number | null = null;
+    const offPos = api.onWindowPos?.(() => {
+      if (!alive || !document.hasFocus()) return;
+      if (moveTimer !== null) window.clearTimeout(moveTimer);
+      moveTimer = window.setTimeout(() => {
+        moveTimer = null;
+        if (alive) void captureBackdrop();
+      }, 450);
+    });
+    const scheduleRefresh = () => {
+      if (refreshTimer !== null) window.clearInterval(refreshTimer);
+      refreshTimer = window.setInterval(() => {
+        if (alive && document.hasFocus()) void captureBackdrop();
+      }, 2500);
     };
-    applyWallpaper();
-    // Re-read on focus, so a wallpaper change in Windows shows up without a restart.
+    scheduleRefresh();
     const onFocus = () => {
-      if (alive) applyWallpaper();
+      if (!alive) return;
+      setFocus(true);
+      void captureBackdrop();
+    };
+    const onBlur = () => {
+      if (!alive) return;
+      setFocus(false);
+      // Let the window that got focus draw first, then take a fresh capture.
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (alive) void captureBackdrop();
+      }, 140);
     };
     window.addEventListener("focus", onFocus);
-    // Ask once: the main process sends the position on ready-to-show, which can be
-    // before this listener exists, and a wrong offset puts the wallpaper off screen.
-    void api.winPos?.().then((p) => {
-      if (p) applyPos(p);
-    }).catch(() => {});
-    let pending: { x: number; y: number; sw: number; sh: number } | null = null;
-    let timer: number | null = null;
-    const flush = () => {
-      timer = null;
-      if (!alive || !pending) return;
-      applyPos(pending);
-      pending = null;
-    };
-    const offPos = api.onWindowPos?.((p) => {
-      if (!alive) return;
-      pending = p;
-      // Repainting a full-window blur on every pixel of a drag is slow, so the
-      // position follows at a steady, lower rate. 30ms keeps the shift small
-      // while the window is dragged.
-      if (timer === null) timer = window.setTimeout(flush, 30);
-    });
+    window.addEventListener("blur", onBlur);
     return () => {
       alive = false;
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      root.removeAttribute("data-win-focus");
+      for (const n of ["--glass-shot", "--glass-shot-w", "--glass-shot-h", "--glass-shot-x", "--glass-shot-y"]) {
+        root.style.removeProperty(n);
+      }
       if (offPos) offPos();
+      if (moveTimer !== null) window.clearTimeout(moveTimer);
       if (timer !== null) window.clearTimeout(timer);
+      if (refreshTimer !== null) window.clearInterval(refreshTimer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [ready, settings.theme]);

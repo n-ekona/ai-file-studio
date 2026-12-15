@@ -28,6 +28,35 @@ export interface FolderSize {
   complete: boolean;
 }
 
+/** Screen capture of the display behind the window, in physical pixels. */
+export interface GlassCapture {
+  data: string;
+  wx: number;
+  wy: number;
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+  scale: number;
+}
+
+/** Window/display geometry for the liquid-glass wallpaper fallback, in physical pixels. */
+export interface WindowGeometry {
+  wx: number;
+  wy: number;
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+  vx: number;
+  vy: number;
+  vw: number;
+  vh: number;
+  scale: number;
+  style: number;
+  tile: boolean;
+}
+
 export interface StudioApi {
   isDesktop: boolean;
   platform: string;
@@ -47,8 +76,8 @@ export interface StudioApi {
   winClose(): Promise<boolean>;
   winState(): Promise<{ maximized: boolean; fullscreen: boolean }>;
   onWinState(cb: (s: { maximized: boolean; fullscreen: boolean }) => void): () => void;
-  onWindowPos(cb: (s: { x: number; y: number; sw: number; sh: number }) => void): () => void;
-  winPos(): Promise<{ x: number; y: number; sw: number; sh: number } | null>;
+  onWindowPos(cb: (s: WindowGeometry) => void): () => void;
+  winPos(): Promise<WindowGeometry | null>;
 
   list(path: string, options?: Record<string, unknown>): Promise<DirListing>;
   listRoots(roots: string[], options?: Record<string, unknown>): Promise<DirListing>;
@@ -81,6 +110,8 @@ export interface StudioApi {
   copyText(text: string): Promise<boolean>;
   /** Desktop wallpaper as a data URL (glass backdrop); null when unreadable. */
   wallpaper(): Promise<string | null>;
+  /** Screen behind the window (own window excluded) as a data URL for the unfocused glass backdrop. */
+  captureGlass(): Promise<GlassCapture | null>;
   clearFsCache(): Promise<boolean>;
   hash(path: string): Promise<string>;
 

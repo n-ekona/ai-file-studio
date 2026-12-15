@@ -1137,11 +1137,9 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"],
 [data-theme="glass"] body { background: transparent; }
 
-/* Backdrop: the desktop wallpaper, painted in the page and blurred with CSS.
-   Windows acrylic cannot blur behind the client area unless the window is
-   transparent, and a transparent window loses resize and Aero Snap, so the glass
-   theme makes its own backdrop. Without a readable wallpaper the gradient below
-   still gives the blur slider something to work on. */
+/* Backdrop for the unfocused window: a screen capture of what is behind the window,
+   blurred in the page. While the window has focus, Windows acrylic shows the real
+   desktop behind the page instead, so this layer is hidden then. */
 [data-theme="glass"] body::before {
   content: "";
   position: fixed;
@@ -1150,14 +1148,16 @@ body[data-dragging] .details-item { cursor: grabbing; }
   z-index: 0;
   pointer-events: none;
   background-color: #101620;
-  background-image: var(--glass-wallpaper, radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%));
+  background-image: var(--glass-shot, radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%));
   background-repeat: no-repeat;
-  /* Size and offset are computed in App.tsx so the image keeps its aspect ratio
-     (cropped to the screen like the Windows "Fill" wallpaper style). */
-  background-size: var(--glass-bg-w, calc(100vw + 120px)) var(--glass-bg-h, calc(100vh + 120px));
-  background-position: var(--glass-bg-x, 60px) var(--glass-bg-y, 60px);
+  background-size: var(--glass-shot-w, calc(100vw + 120px)) var(--glass-shot-h, calc(100vh + 120px));
+  background-position: var(--glass-shot-x, 60px) var(--glass-shot-y, 60px);
   filter: blur(calc(var(--glass-blur, 36px) * 0.5)) saturate(1.2) brightness(var(--glass-bright, 0.9));
 }
+/* While the window has focus, the system acrylic shows the real desktop behind the
+   page, so hide the in-page backdrop. When the window loses focus, Windows turns
+   acrylic off and the backdrop above takes over. */
+[data-theme="glass"][data-win-focus="true"] body::before { opacity: 0; }
 
 /* Only a thin scrim: readable text, backdrop still visible. */
 [data-theme="glass"] body::after {

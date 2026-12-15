@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell } from "electron";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { autoUpdater } = require("electron-updater");
@@ -8,7 +8,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import os from "node:os";
 
 import { StudioDb } from "./services/db.mjs";
@@ -667,6 +667,61 @@ function registerIpc() {
     return wallpaperCache.data;
   });
 
+  // The unfocused liquid-glass backdrop: capture the desktop behind a glass window.
+  // The window is hidden from the capture for a moment (setContentProtection), so
+  // the image holds what is really behind it: the live desktop wallpaper (including
+  // animated wallpapers) and the other windows. Returns null when capture fails.
+  handle("glass:capture", async () => {
+    const win = services.win;
+    if (!win || win.isDestroyed()) return null;
+    try {
+      const g = glassGeometry(win, false);
+      if (!g) return null;
+      const tw = Math.min(1920, Math.max(640, g.dw));
+      const th = Math.max(1, Math.round((tw * g.dh) / g.dw));
+      try {
+        win.setContentProtection(true);
+      } catch {
+        /* not supported: capture may include this window */
+      }
+      let sources = [];
+      try {
+        sources = await desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: { width: tw, height: th },
+          fetchWindowIcons: false,
+        });
+      } finally {
+        try {
+          win.setContentProtection(false);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (!sources.length) return null;
+      const d = screen.getDisplayMatching(win.getContentBounds());
+      const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
+      if (!src || !src.thumbnail || src.thumbnail.isEmpty()) return null;
+      return {
+        data: `data:image/jpeg;base64,${src.thumbnail.toJPEG(82).toString("base64")}`,
+        wx: g.wx,
+        wy: g.wy,
+        dx: g.dx,
+        dy: g.dy,
+        dw: g.dw,
+        dh: g.dh,
+        scale: g.scale,
+      };
+    } catch {
+      try {
+        win.setContentProtection(false);
+      } catch {
+        /* ignore */
+      }
+      return null;
+    }
+  });
+
   // --- thumbnails ------------------------------------------------------------
   handle("thumb:get", async (args) => services.thumbs.get(args.path, args.options || {}));
   // A folder tile shows a few thumbnails of its contents without opening it.
@@ -940,9 +995,7 @@ function registerIpc() {
     const win = services.win;
     if (!win || win.isDestroyed()) return null;
     try {
-      const cb = win.getContentBounds();
-      const d = screen.getDisplayMatching(cb);
-      return { x: cb.x - d.bounds.x, y: cb.y - d.bounds.y, sw: d.bounds.width, sh: d.bounds.height };
+      return glassGeometry(win);
     } catch {
       return null;
     }
@@ -1090,10 +1143,76 @@ function saveWindowState(win) {
   }
 }
 
-// Liquid glass paints and blurs the desktop wallpaper in the page, so the window
-// keeps one opaque backdrop. The Windows acrylic material is not used: Windows drops
-// it whenever the window loses focus, which changed the whole look on an outside
-// click. Every theme now keeps an opaque dark background.
+// Read the Windows wallpaper display style (HKCU\Control Panel\Desktop):
+// 10 = fill, 22 = span across all monitors, 6 = fit, 2 = stretch, 0 = center/tile.
+function readWallpaperStyle() {
+  try {
+    const out = execFileSync("reg", ["query", "HKCU\\Control Panel\\Desktop"], {
+      windowsHide: true,
+      encoding: "utf8",
+    });
+    const style = /WallpaperStyle\s+REG_SZ\s+(\d+)/.exec(out);
+    const tile = /TileWallpaper\s+REG_SZ\s+(\d+)/.exec(out);
+    return { style: style ? Number(style[1]) : 10, tile: tile ? tile[1] === "1" : false };
+  } catch {
+    return { style: 10, tile: false };
+  }
+}
+
+// Geometry for the liquid-glass wallpaper fallback, in physical pixels.
+// Windows can span one wallpaper across every monitor, so the page needs the
+// window, its display, and the whole virtual desktop to place the image right.
+function glassGeometry(win, withStyle = true) {
+  const cb = win.getContentBounds();
+  const d = screen.getDisplayMatching(cb);
+  const toPhys = (r, w) => {
+    try {
+      return screen.dipToScreenRect(w, r);
+    } catch {
+      const s = d.scaleFactor || 1;
+      return {
+        x: Math.round(r.x * s),
+        y: Math.round(r.y * s),
+        width: Math.round(r.width * s),
+        height: Math.round(r.height * s),
+      };
+    }
+  };
+  const wp = toPhys(cb, win);
+  const dp = toPhys(d.bounds, win);
+  let vx = dp.x;
+  let vy = dp.y;
+  let vx2 = dp.x + dp.width;
+  let vy2 = dp.y + dp.height;
+  for (const disp of screen.getAllDisplays()) {
+    const r = disp.id === d.id ? dp : toPhys(disp.bounds, null);
+    vx = Math.min(vx, r.x);
+    vy = Math.min(vy, r.y);
+    vx2 = Math.max(vx2, r.x + r.width);
+    vy2 = Math.max(vy2, r.y + r.height);
+  }
+  const { style, tile } = withStyle ? readWallpaperStyle() : { style: 10, tile: false };
+  return {
+    wx: wp.x,
+    wy: wp.y,
+    dx: dp.x,
+    dy: dp.y,
+    dw: dp.width,
+    dh: dp.height,
+    vx,
+    vy,
+    vw: vx2 - vx,
+    vh: vy2 - vy,
+    scale: d.scaleFactor || 1,
+    style,
+    tile,
+  };
+}
+
+// Liquid glass shows the real desktop (other windows too) through the Windows
+// acrylic material while the window has focus. Windows turns acrylic off when the
+// window loses focus, so the page then paints the desktop wallpaper itself (see
+// App.tsx) to keep the same look. Other themes keep an opaque dark backdrop.
 const appliedWindowThemes = new WeakMap();
 
 function applyWindowTheme(win, theme, { force = false } = {}) {
@@ -1102,14 +1221,15 @@ function applyWindowTheme(win, theme, { force = false } = {}) {
   // made the liquid glass blink, so skip repeats unless a state change needs them.
   if (!force && appliedWindowThemes.get(win) === theme) return;
   appliedWindowThemes.set(win, theme);
+  const glass = theme === "glass";
   try {
-    win.setBackgroundColor("#0d0f13");
+    win.setBackgroundColor(glass ? "#00000000" : "#0d0f13");
   } catch {
     /* theme is best-effort */
   }
   if (process.platform === "win32" && typeof win.setBackgroundMaterial === "function") {
     try {
-      win.setBackgroundMaterial("none");
+      win.setBackgroundMaterial(glass ? "acrylic" : "none");
     } catch {
       /* older Windows builds reject the material */
     }
@@ -1132,6 +1252,13 @@ function appIconPath() {
 
 function createWindow() {
   const saved = readWindowState();
+  let startTheme = "dark";
+  try {
+    startTheme = readSettings(services.db).theme || "dark";
+  } catch {
+    /* default theme */
+  }
+  const startGlass = startTheme === "glass";
   const win = new BrowserWindow({
     width: saved?.width ?? 1500,
     height: saved?.height ?? 940,
@@ -1143,10 +1270,11 @@ function createWindow() {
     // Do NOT set transparent: true here. On Windows Electron then drops
     // WS_THICKFRAME, and the window stops being handled as a normal window:
     // no Aero Snap, no drag/double-click maximize, no proper placement.
-    backgroundColor: "#0d0f13",
-    // The liquid glass theme draws its own blurred backdrop in the page, so no
-    // system material is used (it disappears when the window loses focus).
-    ...(process.platform === "win32" ? { backgroundMaterial: "none" } : {}),
+    // Acrylic shows the real desktop (other windows too) behind an all-zero
+    // background color without the transparent-window path.
+    backgroundColor: startGlass ? "#00000000" : "#0d0f13",
+    // Only the glass theme wants the system acrylic backdrop.
+    ...(process.platform === "win32" ? { backgroundMaterial: startGlass ? "acrylic" : "none" } : {}),
     show: false,
     title: "AI File Studio",
     icon: appIconPath(),
@@ -1173,7 +1301,7 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   if (saved?.maximized) win.maximize();
   win.once("ready-to-show", () => {
-    applyWindowTheme(win, "dark");
+    applyWindowTheme(win, startTheme);
     win.show();
   });
 
@@ -1202,14 +1330,8 @@ function createWindow() {
       posTimer = null;
       if (win.isDestroyed()) return;
       try {
-        const cb = win.getContentBounds();
-        const d = screen.getDisplayMatching(cb);
-        send("window:pos", {
-          x: cb.x - d.bounds.x,
-          y: cb.y - d.bounds.y,
-          sw: d.bounds.width,
-          sh: d.bounds.height,
-        });
+        const g = glassGeometry(win);
+        if (g) send("window:pos", g);
       } catch {
         /* best-effort */
       }
@@ -1261,7 +1383,17 @@ function createWindow() {
   ]) {
     win.on(ev, refreshBackdropSoon);
   }
-  win.on("focus", refreshBackdropSoon);
+  // Windows turns acrylic off while the window is inactive; the page paints the
+  // wallpaper instead then. Restore acrylic as soon as the window regains focus.
+  win.on("focus", () => {
+    let current = "dark";
+    try {
+      current = readSettings(services.db).theme || "dark";
+    } catch {
+      /* ignore */
+    }
+    if (current === "glass") applyWindowTheme(win, current, { force: true });
+  });
   win.on("closed", () => {
     if (backdropTimer) clearTimeout(backdropTimer);
   });

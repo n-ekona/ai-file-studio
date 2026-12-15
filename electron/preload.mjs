@@ -88,6 +88,7 @@ const api = {
   hash: (path) => call("fs:hash", { path }),
 
   wallpaper: () => call("desk:wallpaper"),
+  captureGlass: () => call("glass:capture"),
 
   thumb: (path, options) => call("thumb:get", { path, options }),
   folderPreview: (path, options) => call("fs:folderPreview", { path, options }),
