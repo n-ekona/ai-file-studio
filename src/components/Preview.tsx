@@ -7,6 +7,7 @@ import {
 import { Icon, KIND_GLYPH } from "./icons";
 import { isDesktop } from "../lib/bridge";
 import { computeSpectrogram, decodePeaks, probeVideo } from "../lib/media";
+import { clipAudio, clipVideo, compressVideo, suggestedExt } from "../lib/mediaClip";
 
 function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
@@ -96,6 +97,11 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
+  const [clipStart, setClipStart] = useState(0);
+  const [clipEnd, setClipEnd] = useState(0);
+  const [compressMB, setCompressMB] = useState(10);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
   const [fps, setFps] = useState<number | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,6 +147,7 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
         src={url}
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration || 0);
+          setClipEnd(e.currentTarget.duration || 0);
           setSize({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight });
         }}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
@@ -220,6 +227,49 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
         <span>{entry.ext.toUpperCase()}</span>
         <span>{duration ? `${Math.round((entry.size * 8) / duration / 1000)} kbps` : "—"}</span>
       </div>
+      {isDesktop ? (
+        <div className="media-tools">
+          <div className="media-tool-row">
+            <label>クリップ開始(秒)</label>
+            <input type="number" min={0} step={0.1} value={clipStart} onChange={(e) => setClipStart(Number(e.target.value))} />
+            <label>終了(秒)</label>
+            <input type="number" min={0} step={0.1} value={clipEnd} onChange={(e) => setClipEnd(Number(e.target.value))} />
+            <button className="btn small" disabled={busy} onClick={async () => {
+              setBusy(true); setMsg("クリップ中…");
+              try {
+                const blob = await clipVideo(api.fileUrl(entry.path), clipStart, clipEnd, (m) => setMsg(m));
+                const ext = suggestedExt(blob.type);
+                const dest = await api.pickSaveFile("クリップを保存", `${entry.name.replace(/\.[^.]+$/, "")}_clip.${ext}`, [{ name: "Video", extensions: [ext] }]);
+                if (dest) {
+                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+                  await api.writeFile(dest, b64);
+                  setMsg("保存しました");
+                } else setMsg(null);
+              } catch (e) { setMsg((e as Error).message); }
+              setBusy(false);
+            }}>クリップを保存</button>
+          </div>
+          <div className="media-tool-row">
+            <label>圧縮目標(MB)</label>
+            <input type="number" min={1} step={1} value={compressMB} onChange={(e) => setCompressMB(Number(e.target.value))} />
+            <button className="btn small" disabled={busy} onClick={async () => {
+              setBusy(true); setMsg("圧縮中…");
+              try {
+                const blob = await compressVideo(api.fileUrl(entry.path), compressMB, (m) => setMsg(m));
+                const ext = suggestedExt(blob.type);
+                const dest = await api.pickSaveFile("圧縮動画を保存", `${entry.name.replace(/\.[^.]+$/, "")}_compressed.${ext}`, [{ name: "Video", extensions: [ext] }]);
+                if (dest) {
+                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+                  await api.writeFile(dest, b64);
+                  setMsg("保存しました");
+                } else setMsg(null);
+              } catch (e) { setMsg((e as Error).message); }
+              setBusy(false);
+            }}>圧縮して保存</button>
+          </div>
+          {msg ? <div className="media-tool-progress">{msg}</div> : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -244,6 +294,10 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
   const [speed, setSpeed] = useState(1);
   const [volume, setVolume] = useState(1);
   const [spectrogram, setSpectrogram] = useState(false);
+  const [clipStart, setClipStart] = useState(0);
+  const [clipEnd, setClipEnd] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -251,7 +305,7 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
     setError(null);
     if (!isDesktop) return;
     decodePeaks(url, 900)
-      .then((d) => alive && setDecoded(d))
+      .then((d) => { if (alive) { setDecoded(d); setClipEnd(d.duration); } })
       .catch((err) => alive && setError((err as Error).message));
     return () => {
       alive = false;
@@ -398,6 +452,31 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
           <span>{formatDuration(decoded.duration)}</span>
           <span>{entry.ext.toUpperCase()}</span>
           <span>{formatBytes(entry.size)}</span>
+        </div>
+      ) : null}
+      {isDesktop ? (
+        <div className="media-tools">
+          <div className="media-tool-row">
+            <label>クリップ開始(秒)</label>
+            <input type="number" min={0} step={0.1} value={clipStart} onChange={(e) => setClipStart(Number(e.target.value))} />
+            <label>終了(秒)</label>
+            <input type="number" min={0} step={0.1} value={clipEnd} onChange={(e) => setClipEnd(Number(e.target.value))} />
+            <button className="btn small" disabled={busy} onClick={async () => {
+              setBusy(true); setMsg("クリップ中…");
+              try {
+                const blob = await clipAudio(api.fileUrl(entry.path), clipStart, clipEnd, (m) => setMsg(m));
+                const ext = suggestedExt(blob.type);
+                const dest = await api.pickSaveFile("クリップを保存", `${entry.name.replace(/\.[^.]+$/, "")}_clip.${ext}`, [{ name: "Audio", extensions: [ext] }]);
+                if (dest) {
+                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+                  await api.writeFile(dest, b64);
+                  setMsg("保存しました");
+                } else setMsg(null);
+              } catch (e) { setMsg((e as Error).message); }
+              setBusy(false);
+            }}>クリップを保存</button>
+          </div>
+          {msg ? <div className="media-tool-progress">{msg}</div> : null}
         </div>
       ) : null}
     </div>

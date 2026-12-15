@@ -66,6 +66,9 @@ export interface StudioApi {
   ): Promise<FolderSize | null>;
   pickFolder(title?: string, multiple?: boolean): Promise<string[]>;
   pickFiles(): Promise<string[]>;
+  pickSaveFile(title?: string, defaultPath?: string, filters?: { name: string; extensions: string[] }[]): Promise<string | null>;
+  writeFile(path: string, data: string): Promise<string>;
+  compressZip(paths: string[], dest?: string): Promise<string | null>;
   mkdir(parent: string, name: string): Promise<string>;
   saveDropped(destDir: string, name: string, data: string): Promise<string>;
   rename(path: string, newName: string): Promise<string>;

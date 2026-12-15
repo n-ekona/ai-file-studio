@@ -505,6 +505,15 @@ export function createMockApi(): StudioApi {
     async pickFiles() {
       return [];
     },
+    async pickSaveFile() {
+      return null;
+    },
+    async writeFile() {
+      return "";
+    },
+    async compressZip() {
+      return null;
+    },
     async mkdir(parent, name) {
       TREE[parent] ||= [];
       TREE[parent].push({ name, size: 0, ageDays: 0, kind: "folder" });

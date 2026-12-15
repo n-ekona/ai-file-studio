@@ -446,7 +446,10 @@ function ContextMenu({
         const tag = window.prompt("タグを入力（#は不要）");
         if (tag) void store.addTag(tag, targets);
       })}>
-        <Icon name="tag" size={14} /> タグを付ける
+        <Icon name="tag" size={14} />30bf30b030924ed83051308b
+      </button>
+      <button onClick={run(() => void (api?.compressZip(targets).then((d) => { if (d) void api?.revealPath(d); }).catch(() => {})))}>
+        <Icon name="archive" size={14} />　ZIPに圧縮
       </button>
       <div className="menu-sep" />
       <button className="danger" onClick={run(() => void store.deleteSelection())}>

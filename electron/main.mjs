@@ -446,6 +446,42 @@ function registerIpc() {
     });
     return res.canceled ? [] : res.filePaths;
   });
+  handle("fs:pickSaveFile", async (args) => {
+    const res = await dialog.showSaveDialog(services.win, {
+      title: args?.title || "保存先",
+      defaultPath: args?.defaultPath,
+      filters: args?.filters || [{ name: "All", extensions: ["*"] }],
+    });
+    return res.canceled ? null : (res.filePath || null);
+  });
+  handle("fs:writeFile", async (args) => {
+    const fp = args?.path;
+    const data = args?.data;
+    if (!fp || !data) throw new Error("invalid file data");
+    await fsp.mkdir(path.dirname(fp), { recursive: true });
+    await fsp.writeFile(fp, Buffer.from(data, "base64"));
+    return fp;
+  });
+  handle("fs:compressZip", async (args) => {
+    const paths = Array.isArray(args?.paths) ? args.paths : [];
+    if (!paths.length) throw new Error("no paths");
+    let dest = args?.dest;
+    if (!dest) {
+      const res = await dialog.showSaveDialog(services.win, {
+        title: "ZIP に圧縮",
+        defaultPath: path.join(path.dirname(paths[0]), "archive.zip"),
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      });
+      if (res.canceled || !res.filePath) return null;
+      dest = res.filePath;
+    }
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const exec = promisify(execFile);
+    const ps = "Compress-Archive -LiteralPath @(" + paths.map((pp) => "'" + String(pp).replace(/'/g, "''") + "'").join(",") + ") -DestinationPath '" + String(dest).replace(/'/g, "''") + "' -Force";
+    await exec("powershell.exe", ["-NoProfile", "-Command", ps], { windowsHide: true });
+    return dest;
+  });
   handle("fs:mkdir", async (args) => fsSvc.createFolder(args.parent, args.name));
   handle("fs:saveDropped", async (args) => {
     const destDir = args?.destDir;
@@ -1137,7 +1173,7 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   if (saved?.maximized) win.maximize();
   win.once("ready-to-show", () => {
-    applyWindowTheme(win, theme);
+    applyWindowTheme(win, "dark");
     win.show();
   });
 
