@@ -1152,9 +1152,10 @@ body[data-dragging] .details-item { cursor: grabbing; }
   background-color: #101620;
   background-image: var(--glass-wallpaper, radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%));
   background-repeat: no-repeat;
-  background-size: var(--glass-screen-w, calc(100vw + 120px)) var(--glass-screen-h, calc(100vh + 120px));
-  /* The image starts at the screen origin, so the window offset moves it. */
-  background-position: calc(60px - var(--glass-win-x, 0px)) calc(60px - var(--glass-win-y, 0px));
+  /* Size and offset are computed in App.tsx so the image keeps its aspect ratio
+     (cropped to the screen like the Windows "Fill" wallpaper style). */
+  background-size: var(--glass-bg-w, calc(100vw + 120px)) var(--glass-bg-h, calc(100vh + 120px));
+  background-position: var(--glass-bg-x, 60px) var(--glass-bg-y, 60px);
   filter: blur(calc(var(--glass-blur, 36px) * 0.5)) saturate(1.2) brightness(var(--glass-bright, 0.9));
 }
 

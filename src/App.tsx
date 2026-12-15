@@ -58,6 +58,35 @@ export default function App() {
     if (!api) return;
     let alive = true;
     let objectUrl: string | null = null;
+    type Pos = { x: number; y: number; sw: number; sh: number };
+    let imageW = 0;
+    let imageH = 0;
+    let lastPos: Pos | null = null;
+    // Align the wallpaper to the desktop: the visible part follows the window.
+    // Crop it to the screen with its own aspect ratio (Windows "Fill" style)
+    // instead of stretching it to the screen size.
+    const applyPos = (p: Pos) => {
+      if (!alive) return;
+      lastPos = p;
+      const el = document.documentElement;
+      let bw = p.sw;
+      let bh = p.sh;
+      if (imageW > 0 && imageH > 0) {
+        const scale = Math.max(p.sw / imageW, p.sh / imageH);
+        bw = imageW * scale;
+        bh = imageH * scale;
+      }
+      const offX = (p.sw - bw) / 2;
+      const offY = (p.sh - bh) / 2;
+      el.style.setProperty("--glass-win-x", `${p.x}px`);
+      el.style.setProperty("--glass-win-y", `${p.y}px`);
+      el.style.setProperty("--glass-screen-w", `${p.sw}px`);
+      el.style.setProperty("--glass-screen-h", `${p.sh}px`);
+      el.style.setProperty("--glass-bg-w", `${bw}px`);
+      el.style.setProperty("--glass-bg-h", `${bh}px`);
+      el.style.setProperty("--glass-bg-x", `${60 - p.x + offX}px`);
+      el.style.setProperty("--glass-bg-y", `${60 - p.y + offY}px`);
+    };
     const applyWallpaper = () => {
       void api
         .wallpaper()
@@ -69,9 +98,24 @@ export default function App() {
             URL.revokeObjectURL(next);
             return;
           }
+          // Read the real image size so the backdrop is cropped, not stretched.
+          const probe = new Image();
+          probe.src = next;
+          try {
+            await probe.decode();
+          } catch {
+            /* no size: keep the stretch fallback */
+          }
+          if (!alive) {
+            URL.revokeObjectURL(next);
+            return;
+          }
+          imageW = probe.naturalWidth;
+          imageH = probe.naturalHeight;
           if (objectUrl) URL.revokeObjectURL(objectUrl);
           objectUrl = next;
           document.documentElement.style.setProperty("--glass-wallpaper", `url("${next}")`);
+          if (lastPos) applyPos(lastPos);
         })
         .catch(() => {
           /* keep the CSS gradient fallback */
@@ -83,16 +127,6 @@ export default function App() {
       if (alive) applyWallpaper();
     };
     window.addEventListener("focus", onFocus);
-    // Align the wallpaper to the desktop: the visible part follows the window.
-    type Pos = { x: number; y: number; sw: number; sh: number };
-    const applyPos = (p: Pos) => {
-      if (!alive) return;
-      const el = document.documentElement;
-      el.style.setProperty("--glass-win-x", `${p.x}px`);
-      el.style.setProperty("--glass-win-y", `${p.y}px`);
-      el.style.setProperty("--glass-screen-w", `${p.sw}px`);
-      el.style.setProperty("--glass-screen-h", `${p.sh}px`);
-    };
     // Ask once: the main process sends the position on ready-to-show, which can be
     // before this listener exists, and a wrong offset puts the wallpaper off screen.
     void api.winPos?.().then((p) => {
@@ -110,8 +144,9 @@ export default function App() {
       if (!alive) return;
       pending = p;
       // Repainting a full-window blur on every pixel of a drag is slow, so the
-      // position follows at a steady, lower rate.
-      if (timer === null) timer = window.setTimeout(flush, 90);
+      // position follows at a steady, lower rate. 30ms keeps the shift small
+      // while the window is dragged.
+      if (timer === null) timer = window.setTimeout(flush, 30);
     });
     return () => {
       alive = false;
