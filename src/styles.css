@@ -1138,8 +1138,11 @@ body[data-dragging] .details-item { cursor: grabbing; }
 [data-theme="glass"] body { background: transparent; }
 
 /* Backdrop for the unfocused window: a screen capture of what is behind the window,
-   blurred in the page. While the window has focus, Windows acrylic shows the real
-   desktop behind the page instead, so this layer is hidden then. */
+   styled to look like the Windows acrylic behind the focused window. The values
+   below mirror the Windows 11 dark acrylic recipe (fixed blur, luminosity blend that
+   removes almost all colour, and a 15% #2C2C2C tint), because the sliders cannot
+   change the real acrylic either. The sliders drive the panel frost and veil, which
+   both states share. */
 [data-theme="glass"] body::before {
   content: "";
   position: fixed;
@@ -1148,11 +1151,13 @@ body[data-dragging] .details-item { cursor: grabbing; }
   z-index: 0;
   pointer-events: none;
   background-color: #101620;
-  background-image: var(--glass-shot, radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%));
+  background-image:
+    linear-gradient(rgba(44, 44, 44, 0.15), rgba(44, 44, 44, 0.15)),
+    var(--glass-shot, radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%));
   background-repeat: no-repeat;
-  background-size: var(--glass-shot-w, calc(100vw + 120px)) var(--glass-shot-h, calc(100vh + 120px));
-  background-position: var(--glass-shot-x, 60px) var(--glass-shot-y, 60px);
-  filter: blur(calc(var(--glass-blur, 36px) * 0.5)) saturate(1.2) brightness(var(--glass-bright, 0.9));
+  background-size: 100% 100%, var(--glass-shot-w, calc(100vw + 120px)) var(--glass-shot-h, calc(100vh + 120px));
+  background-position: 0 0, var(--glass-shot-x, 60px) var(--glass-shot-y, 60px);
+  filter: blur(30px) grayscale(0.96);
 }
 /* While the window has focus, the system acrylic shows the real desktop behind the
    page, so hide the in-page backdrop. When the window loses focus, Windows turns

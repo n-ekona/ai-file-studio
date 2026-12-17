@@ -557,6 +557,21 @@ export function createMockApi(): StudioApi {
     async captureGlass() {
       return null;
     },
+    async mediaTools() {
+      return { ffmpeg: false };
+    },
+    async clipVideo() {
+      throw new Error("デスクトップ版で利用できます");
+    },
+    async clipAudio() {
+      throw new Error("デスクトップ版で利用できます");
+    },
+    async compressVideo() {
+      throw new Error("デスクトップ版で利用できます");
+    },
+    onMediaProgress() {
+      return () => {};
+    },
     async copyText(text) {
       try {
         await navigator.clipboard?.writeText(text);

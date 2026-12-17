@@ -47,6 +47,37 @@ function waitForSeek(el: HTMLMediaElement): Promise<void> {
   });
 }
 
+// Capture the element's video and audio without playing sound from the speakers:
+// the audio is routed into Web Audio and only sent to the recorder. If Web Audio
+// is unavailable, the element is muted so nothing is audible.
+function silentCapture(el: HTMLMediaElement): MediaStream {
+  const cap = (el as any).captureStream() as MediaStream;
+  const tracks: MediaStreamTrack[] = [...cap.getVideoTracks()];
+  let routed = false;
+  try {
+    const AC = window.AudioContext || (window as any).webkitAudioContext;
+    if (AC) {
+      const ac = new AC();
+      const src = ac.createMediaElementSource(el);
+      const dst = ac.createMediaStreamDestination();
+      src.connect(dst);
+      const at = dst.stream.getAudioTracks()[0];
+      if (at) {
+        tracks.push(at);
+        routed = true;
+      }
+      void ac.resume?.();
+    }
+  } catch {
+    /* fall back to muting below */
+  }
+  if (!routed) {
+    el.muted = true;
+    tracks.push(...cap.getAudioTracks());
+  }
+  return new MediaStream(tracks);
+}
+
 function cleanup(el: HTMLMediaElement) {
   try {
     el.pause();
@@ -70,14 +101,13 @@ export async function clipVideo(url: string, start: number, end: number, onProgr
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
   video.playsInline = true;
-  video.muted = false;
   video.volume = 1;
   onProgress?.("動画を読み込み中…");
   await loadMedia(video, url);
   const duration = Number.isFinite(video.duration) ? video.duration : 0;
   const s = Math.max(0, Math.min(start, duration));
   const e = Math.max(s + 0.1, Math.min(end, duration || end));
-  const stream = (video as any).captureStream();
+  const stream = silentCapture(video);
   const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
   const chunks: Blob[] = [];
   recorder.ondataavailable = (ev) => {
@@ -115,7 +145,7 @@ export async function clipAudio(url: string, start: number, end: number, onProgr
   const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
   const s = Math.max(0, Math.min(start, duration));
   const e = Math.max(s + 0.1, Math.min(end, duration || end));
-  const stream = (audio as any).captureStream();
+  const stream = silentCapture(audio);
   const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
   const chunks: Blob[] = [];
   recorder.ondataavailable = (ev) => {

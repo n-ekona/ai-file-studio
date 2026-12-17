@@ -90,6 +90,12 @@ const api = {
   wallpaper: () => call("desk:wallpaper"),
   captureGlass: () => call("glass:capture"),
 
+  mediaTools: () => call("media:tools"),
+  clipVideo: (payload) => call("media:clipVideo", payload),
+  clipAudio: (payload) => call("media:clipAudio", payload),
+  compressVideo: (payload) => call("media:compressVideo", payload),
+  onMediaProgress: (cb) => on("media:progress", cb),
+
   thumb: (path, options) => call("thumb:get", { path, options }),
   folderPreview: (path, options) => call("fs:folderPreview", { path, options }),
   clearThumbs: () => call("thumb:clear"),

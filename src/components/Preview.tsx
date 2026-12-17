@@ -236,17 +236,23 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
             <input type="number" min={0} step={0.1} value={clipEnd} onChange={(e) => setClipEnd(Number(e.target.value))} />
             <button className="btn small" disabled={busy} onClick={async () => {
               setBusy(true); setMsg("クリップ中…");
+              const off = api.onMediaProgress?.((p) => setMsg(p.msg));
               try {
-                const blob = await clipVideo(api.fileUrl(entry.path), clipStart, clipEnd, (m) => setMsg(m));
-                const ext = suggestedExt(blob.type);
-                const dest = await api.pickSaveFile("クリップを保存", `${entry.name.replace(/\.[^.]+$/, "")}_clip.${ext}`, [{ name: "Video", extensions: [ext] }]);
-                if (dest) {
-                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
-                  await api.writeFile(dest, b64);
+                const base = entry.name.replace(/\.[^.]+$/, "");
+                const dest = await api.pickSaveFile("クリップを保存", `${base}_clip.mp4`, [{ name: "MP4 動画", extensions: ["mp4"] }]);
+                if (!dest) { setMsg(null); return; }
+                const tools = await api.mediaTools();
+                if (tools.ffmpeg) {
+                  await api.clipVideo({ path: entry.path, start: clipStart, end: clipEnd, dest });
                   setMsg("保存しました");
-                } else setMsg(null);
-              } catch (e) { setMsg((e as Error).message); }
-              setBusy(false);
+                } else {
+                  const blob = await clipVideo(api.fileUrl(entry.path), clipStart, clipEnd, (m) => setMsg(m));
+                  const ext = suggestedExt(blob.type);
+                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+                  await api.writeFile(dest.replace(/\.mp4$/i, `.${ext}`), b64);
+                  setMsg("保存しました");
+                }
+              } catch (e) { setMsg((e as Error).message); } finally { off?.(); setBusy(false); }
             }}>クリップを保存</button>
           </div>
           <div className="media-tool-row">
@@ -254,17 +260,25 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
             <input type="number" min={1} step={1} value={compressMB} onChange={(e) => setCompressMB(Number(e.target.value))} />
             <button className="btn small" disabled={busy} onClick={async () => {
               setBusy(true); setMsg("圧縮中…");
+              const off = api.onMediaProgress?.((p) => setMsg(p.msg));
               try {
-                const blob = await compressVideo(api.fileUrl(entry.path), compressMB, (m) => setMsg(m));
-                const ext = suggestedExt(blob.type);
-                const dest = await api.pickSaveFile("圧縮動画を保存", `${entry.name.replace(/\.[^.]+$/, "")}_compressed.${ext}`, [{ name: "Video", extensions: [ext] }]);
-                if (dest) {
-                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
-                  await api.writeFile(dest, b64);
+                const base = entry.name.replace(/\.[^.]+$/, "");
+                if ((await api.mediaTools()).ffmpeg) {
+                  const dest = await api.pickSaveFile("圧縮動画を保存", `${base}_compressed.mp4`, [{ name: "MP4 動画", extensions: ["mp4"] }]);
+                  if (!dest) { setMsg(null); return; }
+                  await api.compressVideo({ path: entry.path, targetMB: compressMB, dest });
                   setMsg("保存しました");
-                } else setMsg(null);
-              } catch (e) { setMsg((e as Error).message); }
-              setBusy(false);
+                } else {
+                  const blob = await compressVideo(api.fileUrl(entry.path), compressMB, (m) => setMsg(m));
+                  const ext = suggestedExt(blob.type);
+                  const dest = await api.pickSaveFile("圧縮動画を保存", `${base}_compressed.${ext}`, [{ name: "Video", extensions: [ext] }]);
+                  if (dest) {
+                    const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+                    await api.writeFile(dest, b64);
+                    setMsg("保存しました");
+                  } else setMsg(null);
+                }
+              } catch (e) { setMsg((e as Error).message); } finally { off?.(); setBusy(false); }
             }}>圧縮して保存</button>
           </div>
           {msg ? <div className="media-tool-progress">{msg}</div> : null}
@@ -463,17 +477,22 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
             <input type="number" min={0} step={0.1} value={clipEnd} onChange={(e) => setClipEnd(Number(e.target.value))} />
             <button className="btn small" disabled={busy} onClick={async () => {
               setBusy(true); setMsg("クリップ中…");
+              const off = api.onMediaProgress?.((p) => setMsg(p.msg));
               try {
-                const blob = await clipAudio(api.fileUrl(entry.path), clipStart, clipEnd, (m) => setMsg(m));
-                const ext = suggestedExt(blob.type);
-                const dest = await api.pickSaveFile("クリップを保存", `${entry.name.replace(/\.[^.]+$/, "")}_clip.${ext}`, [{ name: "Audio", extensions: [ext] }]);
-                if (dest) {
-                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
-                  await api.writeFile(dest, b64);
+                const base = entry.name.replace(/\.[^.]+$/, "");
+                const dest = await api.pickSaveFile("クリップを保存", `${base}_clip.mp3`, [{ name: "MP3 音声", extensions: ["mp3"] }]);
+                if (!dest) { setMsg(null); return; }
+                if ((await api.mediaTools()).ffmpeg) {
+                  await api.clipAudio({ path: entry.path, start: clipStart, end: clipEnd, dest });
                   setMsg("保存しました");
-                } else setMsg(null);
-              } catch (e) { setMsg((e as Error).message); }
-              setBusy(false);
+                } else {
+                  const blob = await clipAudio(api.fileUrl(entry.path), clipStart, clipEnd, (m) => setMsg(m));
+                  const ext = suggestedExt(blob.type);
+                  const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+                  await api.writeFile(dest.replace(/\.mp3$/i, `.${ext}`), b64);
+                  setMsg("保存しました");
+                }
+              } catch (e) { setMsg((e as Error).message); } finally { off?.(); setBusy(false); }
             }}>クリップを保存</button>
           </div>
           {msg ? <div className="media-tool-progress">{msg}</div> : null}

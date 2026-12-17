@@ -112,6 +112,16 @@ export interface StudioApi {
   wallpaper(): Promise<string | null>;
   /** Screen behind the window (own window excluded) as a data URL for the unfocused glass backdrop. */
   captureGlass(): Promise<GlassCapture | null>;
+
+  /** Whether FFmpeg is available for fast video/audio clipping and compression. */
+  mediaTools(): Promise<{ ffmpeg: boolean }>;
+  /** Clip a video to an MP4 file at dest. Returns dest. */
+  clipVideo(payload: { path: string; start: number; end: number; dest: string }): Promise<string>;
+  /** Clip an audio file at dest. Returns dest. */
+  clipAudio(payload: { path: string; start: number; end: number; dest: string }): Promise<string>;
+  /** Compress a video toward targetMB at dest. Returns dest. */
+  compressVideo(payload: { path: string; targetMB: number; dest: string }): Promise<string>;
+  onMediaProgress(cb: (p: { percent: number; msg: string }) => void): () => void;
   clearFsCache(): Promise<boolean>;
   hash(path: string): Promise<string>;
 

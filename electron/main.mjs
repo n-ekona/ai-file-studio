@@ -15,6 +15,7 @@ import { StudioDb } from "./services/db.mjs";
 import * as fsSvc from "./services/fs-service.mjs";
 import { listApps, removeApp, saveAppFolders, scanAppFolder } from "./services/apps-service.mjs";
 import { mimeOf } from "./services/kinds.mjs";
+import { findFfmpeg, clipVideoToFile, clipAudioToFile, compressVideoToFile } from "./services/media-tools.mjs";
 import { ThumbnailService } from "./services/thumbnails.mjs";
 import { scanRoot } from "./services/indexer.mjs";
 import { makeCredentialStore, readSettings, writeSettings, newId, DEFAULT_SETTINGS } from "./services/settings.mjs";
@@ -461,6 +462,55 @@ function registerIpc() {
     await fsp.mkdir(path.dirname(fp), { recursive: true });
     await fsp.writeFile(fp, Buffer.from(data, "base64"));
     return fp;
+  });
+  // --- media tools (FFmpeg) --------------------------------------------------
+  handle("media:tools", async () => ({ ffmpeg: Boolean(findFfmpeg()) }));
+  handle("media:clipVideo", async (args) => {
+    const ffmpeg = findFfmpeg();
+    if (!ffmpeg) throw new Error("FFmpeg が見つかりません");
+    const input = String(args?.path || "");
+    const dest = String(args?.dest || "");
+    if (!input || !dest) throw new Error("invalid clip request");
+    if (!fs.existsSync(input)) throw new Error("元の動画が見つかりません");
+    return clipVideoToFile({
+      ffmpeg,
+      input,
+      dest,
+      start: Number(args?.start) || 0,
+      end: Number(args?.end) || 0,
+      onProgress: (p) => send("media:progress", { percent: Math.round(p), msg: `クリップを保存中… ${Math.round(p)}%` }),
+    });
+  });
+  handle("media:clipAudio", async (args) => {
+    const ffmpeg = findFfmpeg();
+    if (!ffmpeg) throw new Error("FFmpeg が見つかりません");
+    const input = String(args?.path || "");
+    const dest = String(args?.dest || "");
+    if (!input || !dest) throw new Error("invalid clip request");
+    if (!fs.existsSync(input)) throw new Error("元の音声が見つかりません");
+    return clipAudioToFile({
+      ffmpeg,
+      input,
+      dest,
+      start: Number(args?.start) || 0,
+      end: Number(args?.end) || 0,
+      onProgress: (p) => send("media:progress", { percent: Math.round(p), msg: `クリップを保存中… ${Math.round(p)}%` }),
+    });
+  });
+  handle("media:compressVideo", async (args) => {
+    const ffmpeg = findFfmpeg();
+    if (!ffmpeg) throw new Error("FFmpeg が見つかりません");
+    const input = String(args?.path || "");
+    const dest = String(args?.dest || "");
+    if (!input || !dest) throw new Error("invalid compress request");
+    if (!fs.existsSync(input)) throw new Error("元の動画が見つかりません");
+    return compressVideoToFile({
+      ffmpeg,
+      input,
+      dest,
+      targetMB: Number(args?.targetMB) || 10,
+      onProgress: (p) => send("media:progress", { percent: Math.round(p), msg: `圧縮中… ${Math.round(p)}%` }),
+    });
   });
   handle("fs:compressZip", async (args) => {
     const paths = Array.isArray(args?.paths) ? args.paths : [];
