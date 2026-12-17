@@ -16,91 +16,16 @@ struct OrganizeView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("対象フォルダ") {
-                    Button { showPicker = true } label: {
-                        HStack {
-                            Text(root.map(shortName) ?? "フォルダを選択")
-                                .foregroundStyle(root == nil ? .secondary : .primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                }
-
-                Section("指示") {
-                    TextField("例: 科目ごとに整理して", text: $instruction, axis: .vertical)
-                        .lineLimit(1...4)
-                    Button {
-                        Task { await propose() }
-                    } label: {
-                        HStack {
-                            Image(systemName: "wand.and.stars")
-                            Text(busy ? "整理案を作成中…（時間がかかります）" : "整理案を作成")
-                        }
-                    }
-                    .disabled(busy || root == nil)
-                }
-
+                folderSection
+                instructionSection
                 if let error {
-                    Section { Text(error).foregroundStyle(.red).font(.footnote) }
+                    errorSection(error)
                 }
-
                 if let proposal {
-                    Section("提案") {
-                        Text(proposal.summary).font(.callout)
-                        ForEach(proposal.groups) { group in
-                            HStack {
-                                Text(group.name)
-                                Spacer()
-                                Text("\(group.count ?? 0)").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
-                    Section("操作 \(selected.count)/\(proposal.operations.count)") {
-                        ForEach(proposal.operations) { op in
-                            Button { toggle(op) } label: {
-                                HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: selected.contains(op.id) ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(selected.contains(op.id) ? .accentColor : .secondary)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(op.label): \(op.displayPath)").font(.subheadline)
-                                        if let reason = op.reason, !reason.isEmpty {
-                                            Text(reason).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    Section {
-                        Button {
-                            confirmExecute = true
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if executing { ProgressView().padding(.trailing, 6) }
-                                Text(executing ? "実行中…" : "承認して実行 (\(selected.count))").bold()
-                                Spacer()
-                            }
-                        }
-                        .disabled(executing || selected.isEmpty)
-                    } footer: {
-                        Text("押すまでファイルは変更されません。実行後もPC側の操作履歴から元に戻せます（ゴミ箱移動を除く）。")
-                    }
+                    proposalSections(proposal)
                 }
-
                 if let lastResult {
-                    Section("実行結果") {
-                        Text("成功 \(lastResult.okCount)件 / 失敗 \(lastResult.failCount)件")
-                        ForEach(lastResult.results.filter { !$0.ok }) { item in
-                            Text(item.error ?? "失敗").font(.caption).foregroundStyle(.red)
-                        }
-                    }
+                    resultSection(lastResult)
                 }
             }
             .navigationTitle("AI整理")
@@ -117,7 +42,152 @@ struct OrganizeView: View {
                 Button("キャンセル", role: .cancel) {}
                 Button("実行", role: .destructive) { Task { await execute() } }
             } message: {
-                Text("\(selected.count)件の操作を実行します。")
+                Text(alertMessage)
+            }
+        }
+    }
+
+    private var alertMessage: String {
+        return "\(selected.count)件の操作を実行します。"
+    }
+
+    private var rootTitle: String {
+        if let root { return shortName(root) }
+        return "フォルダを選択"
+    }
+
+    private var folderSection: some View {
+        Section("対象フォルダ") {
+            Button { showPicker = true } label: {
+                HStack {
+                    Text(rootTitle)
+                        .foregroundStyle(root == nil ? .secondary : .primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+
+    private var proposeTitle: String {
+        if busy { return "整理案を作成中…（時間がかかります）" }
+        return "整理案を作成"
+    }
+
+    private var instructionSection: some View {
+        Section("指示") {
+            TextField("例: 科目ごとに整理して", text: $instruction, axis: .vertical)
+                .lineLimit(1...4)
+            Button {
+                Task { await propose() }
+            } label: {
+                HStack {
+                    Image(systemName: "wand.and.stars")
+                    Text(proposeTitle)
+                }
+            }
+            .disabled(busy || root == nil)
+        }
+    }
+
+    private func errorSection(_ message: String) -> some View {
+        Section { Text(message).foregroundStyle(.red).font(.footnote) }
+    }
+
+    @ViewBuilder
+    private func proposalSections(_ proposal: ProposalResponse) -> some View {
+        Section("提案") {
+            Text(proposal.summary).font(.callout)
+            ForEach(proposal.groups) { group in
+                HStack {
+                    Text(group.name)
+                    Spacer()
+                    Text(groupCountText(group)).foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        Section(operationsTitle(proposal)) {
+            ForEach(proposal.operations) { op in
+                operationRow(op)
+            }
+        }
+
+        Section {
+            executeButton
+        } footer: {
+            Text("押すまでファイルは変更されません。実行後もPC側の操作履歴から元に戻せます（ゴミ箱移動を除く）。")
+        }
+    }
+
+    private func groupCountText(_ group: ProposalGroup) -> String {
+        let count = group.count ?? 0
+        return "\(count)"
+    }
+
+    private func operationsTitle(_ proposal: ProposalResponse) -> String {
+        return "操作 \(selected.count)/\(proposal.operations.count)"
+    }
+
+    private func isSelected(_ op: Operation) -> Bool {
+        return selected.contains(op.id)
+    }
+
+    private func checkIcon(_ op: Operation) -> String {
+        if isSelected(op) { return "checkmark.circle.fill" }
+        return "circle"
+    }
+
+    private func operationRow(_ op: Operation) -> some View {
+        Button { toggle(op) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: checkIcon(op))
+                    .foregroundStyle(isSelected(op) ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(operationText(op)).font(.subheadline)
+                    if let reason = op.reason, !reason.isEmpty {
+                        Text(reason).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func operationText(_ op: Operation) -> String {
+        return "\(op.label): \(op.displayPath)"
+    }
+
+    private var executeButtonTitle: String {
+        if executing { return "実行中…" }
+        return "承認して実行 (\(selected.count))"
+    }
+
+    private var executeButton: some View {
+        Button {
+            confirmExecute = true
+        } label: {
+            HStack {
+                Spacer()
+                if executing { ProgressView().padding(.trailing, 6) }
+                Text(executeButtonTitle).bold()
+                Spacer()
+            }
+        }
+        .disabled(executing || selected.isEmpty)
+    }
+
+    private func resultSummary(_ result: ExecuteResponse) -> String {
+        return "成功 \(result.okCount)件 / 失敗 \(result.failCount)件"
+    }
+
+    private func resultSection(_ result: ExecuteResponse) -> some View {
+        Section("実行結果") {
+            Text(resultSummary(result))
+            ForEach(result.results.filter { !$0.ok }) { item in
+                Text(item.error ?? "失敗").font(.caption).foregroundStyle(.red)
             }
         }
     }
@@ -203,7 +273,7 @@ struct FolderPickerView: View {
                 if let error {
                     Text(error).foregroundStyle(.red).font(.footnote)
                 }
-                if let current = trail.last {
+                if trail.last != nil {
                     if let listing {
                         ForEach(listing.entries.filter(\.isDir)) { entry in
                             Button { trail.append(entry.path) } label: {
