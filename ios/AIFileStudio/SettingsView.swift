@@ -36,10 +36,12 @@ struct SetupView: View {
                     Section { Text(message).foregroundStyle(.red).font(.footnote) }
                 }
 
-                Section("PCを使わない") {
+                Section {
                     Button("この iPhone だけで使う") {
                         app.useLocal()
                     }
+                } header: {
+                    Text("PCを使わない")
                 } footer: {
                     Text("iPhone の中のファイルだけで閲覧・検索・整理を行います。")
                 }
@@ -73,7 +75,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var localSection: some View {
-        Section("この iPhone だけで使う") {
+        Section {
             ForEach(app.localFolders) { folder in
                 HStack {
                     Label(folder.name, systemImage: folder.isDocuments ? "iphone" : "folder")
@@ -91,6 +93,8 @@ struct SettingsView: View {
             } label: {
                 Label("フォルダを追加", systemImage: "folder.badge.plus")
             }
+        } header: {
+            Text("この iPhone だけで使う")
         } footer: {
             Text("「この iPhone 内」は「ファイル」アプリの「このiPhone内 → AI File Studio」に表示されます。「フォルダを追加」で「ファイル」アプリ内の他のフォルダ（iCloud Drive など）も選べます。")
         }
