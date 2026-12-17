@@ -19,8 +19,8 @@ targets:
       base:
         PRODUCT_NAME: AIFileStudio
         PRODUCT_BUNDLE_IDENTIFIER: com.aifilestudio.ios
-        MARKETING_VERSION: "0.2.19"
-        CURRENT_PROJECT_VERSION: "19"
+        MARKETING_VERSION: "0.2.20"
+        CURRENT_PROJECT_VERSION: "20"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
@@ -30,6 +30,9 @@ targets:
       properties:
         CFBundleDisplayName: AI File Studio
         UILaunchScreen: {}
+        # 「ファイル」アプリから「このiPhone内 → AI File Studio」を見えるようにする
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         # TestFlight/App Store のアップロードで輸出コンプライアンス質問を省略する
         # (アプリ内で独自暗号は使わず HTTPS/HTTP 通信のみ)
         ITSAppUsesNonExemptEncryption: false

@@ -2,6 +2,7 @@ import Foundation
 
 enum APIError: LocalizedError {
     case invalidURL
+    case notConnected
     case unauthorized
     case server(String)
     case transport(String)
@@ -10,6 +11,8 @@ enum APIError: LocalizedError {
         switch self {
         case .invalidURL:
             return "サーバーURLが不正です"
+        case .notConnected:
+            return "PCに接続していません。設定から接続してください。"
         case .unauthorized:
             return "認証に失敗しました。トークンを確認してください。"
         case .server(let message):

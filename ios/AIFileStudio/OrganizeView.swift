@@ -118,7 +118,11 @@ struct OrganizeView: View {
         Section {
             executeButton
         } footer: {
-            Text("押すまでファイルは変更されません。実行後もPC側の操作履歴から元に戻せます（ゴミ箱移動を除く）。")
+            if app.isLocal {
+                Text("押すまでファイルは変更されません。実行後の取り消しはできません。")
+            } else {
+                Text("押すまでファイルは変更されません。実行後もPC側の操作履歴から元に戻せます（ゴミ箱移動を除く）。")
+            }
         }
     }
 
@@ -202,22 +206,14 @@ struct OrganizeView: View {
     }
 
     private func propose() async {
-        guard let client = app.client, let root else { return }
+        guard let root else { return }
         busy = true
         error = nil
         proposal = nil
         lastResult = nil
         defer { busy = false }
-        struct Body: Encodable {
-            let root: String
-            let instruction: String
-        }
         do {
-            let response: ProposalResponse = try await client.post(
-                "/api/ai/propose",
-                body: Body(root: root, instruction: instruction),
-                timeout: 900
-            )
+            let response = try await app.propose(root: root, instruction: instruction)
             proposal = response
             selected = Set(response.operations.map(\.id))
         } catch let err {
@@ -226,22 +222,14 @@ struct OrganizeView: View {
     }
 
     private func execute() async {
-        guard let client = app.client, let proposal else { return }
+        guard let proposal else { return }
         let operations = proposal.operations.filter { selected.contains($0.id) }
         guard !operations.isEmpty else { return }
         executing = true
         error = nil
         defer { executing = false }
-        struct Body: Encodable {
-            let root: String
-            let operations: [Operation]
-        }
         do {
-            let response: ExecuteResponse = try await client.post(
-                "/api/ops/execute",
-                body: Body(root: proposal.root, operations: operations),
-                timeout: 300
-            )
+            let response = try await app.execute(root: proposal.root, operations: operations)
             lastResult = response
             if response.failCount > 0 {
                 self.error = "\(response.failCount)件の操作に失敗しました。"
@@ -290,7 +278,7 @@ struct FolderPickerView: View {
                 } else {
                     ForEach(app.roots, id: \.self) { root in
                         Button { trail.append(root) } label: {
-                            Label(root, systemImage: "folder")
+                            Label(app.rootLabel(root), systemImage: "folder")
                         }
                         .buttonStyle(.plain)
                     }
@@ -321,7 +309,7 @@ struct FolderPickerView: View {
     }
 
     private func load() async {
-        guard let client = app.client, let current = trail.last else {
+        guard let current = trail.last else {
             listing = nil
             return
         }
@@ -329,11 +317,7 @@ struct FolderPickerView: View {
         error = nil
         defer { loading = false }
         do {
-            let next: Listing = try await client.get("/api/list", query: [
-                URLQueryItem(name: "path", value: current),
-                URLQueryItem(name: "limit", value: "400"),
-            ])
-            listing = next
+            listing = try await app.list(current)
         } catch let err {
             self.error = err.localizedDescription
             listing = nil

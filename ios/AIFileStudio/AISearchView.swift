@@ -24,7 +24,11 @@ struct AISearchView: View {
                         .disabled(busy || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 } footer: {
-                    Text("検索はPC側のAI（Lemonade / Ollama など）が実行します。")
+                    if app.isLocal {
+                        Text("この iPhone 内のファイル名・種類・日付から検索します（AIモデルは使いません）。")
+                    } else {
+                        Text("検索はPC側のAI（Lemonade / Ollama など）が実行します。")
+                    }
                 }
 
                 if let error {
@@ -49,20 +53,13 @@ struct AISearchView: View {
     }
 
     private func run() async {
-        guard let client = app.client else { return }
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         busy = true
         error = nil
         defer { busy = false }
-        struct Body: Encodable { let query: String }
         do {
-            let response: SearchResponse = try await client.post(
-                "/api/ai/search",
-                body: Body(query: text),
-                timeout: 180
-            )
-            result = response
+            result = try await app.search(text)
         } catch let err {
             self.error = err.localizedDescription
         }

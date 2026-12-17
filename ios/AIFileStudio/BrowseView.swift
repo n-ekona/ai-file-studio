@@ -34,10 +34,10 @@ struct BrowseView: View {
                         HStack { Spacer(); ProgressView(); Spacer() }
                     }
                 } else {
-                    Section("操作を許可するフォルダ") {
+                    Section(app.isLocal ? "フォルダ" : "操作を許可するフォルダ") {
                         ForEach(app.roots, id: \.self) { root in
                             Button { trail.append(root) } label: {
-                                Label(root, systemImage: "folder")
+                                Label(app.rootLabel(root), systemImage: "folder")
                             }
                             .buttonStyle(.plain)
                         }
@@ -54,7 +54,7 @@ struct BrowseView: View {
                             }
                         }
                     }
-                    if app.roots.isEmpty {
+                    if app.roots.isEmpty && !app.isLocal {
                         Text("PC側の 設定 →「操作を許可するフォルダ」にフォルダを登録してください。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -82,7 +82,7 @@ struct BrowseView: View {
     }
 
     private func load() async {
-        guard let client = app.client, let current else {
+        guard let current else {
             listing = nil
             return
         }
@@ -90,11 +90,7 @@ struct BrowseView: View {
         error = nil
         defer { loading = false }
         do {
-            let next: Listing = try await client.get("/api/list", query: [
-                URLQueryItem(name: "path", value: current),
-                URLQueryItem(name: "limit", value: "400"),
-            ])
-            listing = next
+            listing = try await app.list(current)
         } catch let err {
             self.error = err.localizedDescription
             listing = nil
@@ -113,7 +109,7 @@ struct EntryRow: View {
                     .foregroundStyle(.blue)
                     .frame(width: 44, height: 44)
             } else {
-                RemoteThumb(path: entry.path)
+                EntryThumb(path: entry.path)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name).lineLimit(2)
@@ -129,7 +125,7 @@ struct EntryRow: View {
     }
 }
 
-struct RemoteThumb: View {
+struct EntryThumb: View {
     @EnvironmentObject private var app: AppModel
     let path: String
     @State private var image: UIImage?
@@ -149,7 +145,7 @@ struct RemoteThumb: View {
         .frame(width: 44, height: 44)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .task(id: path) {
-            guard image == nil, let data = await app.client?.thumbData(path: path, px: 160) else { return }
+            guard image == nil, let data = await app.thumbData(path: path, px: 160) else { return }
             image = UIImage(data: data)
         }
     }
