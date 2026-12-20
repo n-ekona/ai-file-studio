@@ -264,7 +264,7 @@ export function AIPanel() {
     let alive = true;
     const tick = async () => {
       try {
-        const next = await window.api!.systemStats();
+        const next = await window.api!.systemStats({ npu: true });
         if (alive) setStats(next);
       } catch {
         /* 使用率は補助情報なので失敗しても表示だけ止める */

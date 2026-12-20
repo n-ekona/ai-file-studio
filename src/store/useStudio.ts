@@ -123,6 +123,7 @@ interface StudioState {
   addAppsFromFolders(paths: string[]): Promise<void>;
   removeApp(path: string): Promise<void>;
   moveAppToFolder(path: string, folderId: string | null): Promise<void>;
+  removeApps(paths: string[]): Promise<void>;
   createAppFolder(name: string): Promise<void>;
   renameAppFolder(id: string, name: string): Promise<void>;
   deleteAppFolder(id: string): Promise<void>;
@@ -750,6 +751,32 @@ export const useStudio = create<StudioState>()((set, get) => ({
     }
   },
 
+  async removeApps(paths) {
+    const api = get().api;
+    if (!api || !paths?.length) return;
+    const keys = new Set(paths.map((p) => p.toLowerCase()));
+    try {
+      let removed = 0;
+      for (const p of paths) {
+        try {
+          if (await api.removeApp(p)) removed++;
+        } catch {
+          /* one failed entry must not stop the batch */
+        }
+      }
+      set({
+        apps: get().apps.filter((a) => !keys.has(a.path.toLowerCase())),
+        appFolders: get().appFolders.map((f) => ({
+          ...f,
+          paths: f.paths.filter((p) => !keys.has(p.toLowerCase())),
+        })),
+      });
+      if (removed) get().toast(`${removed}件を一覧から削除しました`, "success");
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
   openTag(tag) {
     return get().navigate({
       kind: "tag",
@@ -819,9 +846,12 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   async loadMore() {
-    const myToken = ++navToken;
     const { listing, view, settings, api } = get();
+    // Return before taking a token. Bumping navToken here while a navigate() was
+    // still loading made that navigate drop its result (stale token) and left the
+    // "読み込み中…" bar on screen forever until a manual reload.
     if (!api || listing.loading || !listing.hasMore) return;
+    const myToken = ++navToken;
     const offset = listing.entries.length;
     set({ listing: { ...listing, loading: true } });
     try {

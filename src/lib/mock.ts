@@ -746,6 +746,7 @@ export function createMockApi(): StudioApi {
     fileUrl(path) {
       return svgData(fileName(path), path, path.includes("\\") ? path.slice(0, path.lastIndexOf("\\")) : "");
     },
+    startDrag() { /* browser demo: no native drag */ },
     pathForFile() {
       return "";
     },

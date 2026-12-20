@@ -272,7 +272,7 @@ function handle(channel, fn) {
 // Windows exposes an NPU through the MCDM "GPU Engine" performance counters, as a
 // Compute engine under the NPU's own LUID. A PowerShell helper samples that counter
 // once a second and prints the percentage; RAM comes straight from the OS.
-let npuMonitor = { proc: null, latest: null, starting: false };
+let npuMonitor = { proc: null, latest: null, starting: false, lastRequest: 0 };
 
 const NPU_MONITOR_SCRIPT = `
 param([string]$LuidFile = "")
@@ -353,7 +353,7 @@ while ($true) {
   }
   [Console]::Out.WriteLine($value)
   [Console]::Out.Flush()
-  Start-Sleep -Milliseconds 900
+  Start-Sleep -Milliseconds 2000
 }
 `;
 
@@ -630,6 +630,22 @@ function registerIpc() {
     shell.showItemInFolder(args.path);
     return true;
   });
+  // Native Windows drag: give other apps (Explorer, editors...) the real file paths.
+  ipcMain.on("fs:startDrag", (event, args) => {
+    try {
+      const paths = (Array.isArray(args?.paths) ? args.paths : []).filter((p) => typeof p === "string" && p);
+      if (!paths.length) return;
+      let icon = nativeImage.createFromPath(appIconPath() || "");
+      if (!icon || icon.isEmpty()) {
+        icon = nativeImage.createFromDataURL(
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+        );
+      }
+      event.sender.startDrag({ file: paths[0], files: paths, icon });
+    } catch {
+      /* drag start is best-effort */
+    }
+  });
   handle("fs:readText", async (args) => fsSvc.readTextFile(args.path));
   // A manual reload must bypass the short-lived name/stat caches, otherwise an edited
   // file keeps its old timestamp (and its old thumbnail) for up to a minute.
@@ -727,7 +743,7 @@ function registerIpc() {
     try {
       const g = glassGeometry(win, false);
       if (!g) return null;
-      const tw = Math.min(1920, Math.max(640, g.dw));
+      const tw = Math.min(1600, Math.max(640, g.dw));
       const th = Math.max(1, Math.round((tw * g.dh) / g.dw));
       try {
         win.setContentProtection(true);
@@ -753,7 +769,7 @@ function registerIpc() {
       const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
       if (!src || !src.thumbnail || src.thumbnail.isEmpty()) return null;
       return {
-        data: `data:image/jpeg;base64,${src.thumbnail.toJPEG(82).toString("base64")}`,
+        data: `data:image/jpeg;base64,${src.thumbnail.toJPEG(76).toString("base64")}`,
         wx: g.wx,
         wy: g.wy,
         dx: g.dx,
@@ -1135,9 +1151,22 @@ function registerIpc() {
     await syncLanApi();
     return lanStatus();
   });
-  handle("sys:stats", async () => {
+  handle("sys:stats", async (args) => {
     const ramTotal = os.totalmem();
-    startNpuMonitor();
+    // The NPU counter helper is a PowerShell process that samples once every 2 s.
+    // Only run it while the AI panel (which shows the NPU %) asks for it; the status
+    // bar polls every 3 s for RAM only and must not keep that process alive.
+    const wantNpu = Boolean(args?.npu);
+    if (wantNpu) {
+      npuMonitor.lastRequest = Date.now();
+      startNpuMonitor();
+    } else if (npuMonitor.proc && Date.now() - npuMonitor.lastRequest > 30000) {
+      try {
+        npuMonitor.proc.kill();
+      } catch {
+        /* already gone */
+      }
+    }
     // Sum the working set of every process the app owns (main + renderer + GPU +
     // utility). The OS "RAM used" line alone does not tell the user how much
     // this app consumes.
@@ -1146,7 +1175,7 @@ function registerIpc() {
     return {
       ramTotal,
       ramUsed: ramTotal - os.freemem(),
-      npu: npuMonitor.latest,
+      npu: wantNpu ? npuMonitor.latest : null,
       appMemoryKB,
       processCount: metrics.length,
     };
@@ -1417,9 +1446,17 @@ function createWindow() {
     applyWindowTheme(win, current, { force });
   };
   let backdropTimer = null;
+  let backdropTimer2 = null;
   const refreshBackdropSoon = () => {
     if (backdropTimer) clearTimeout(backdropTimer);
-    backdropTimer = setTimeout(() => refreshBackdrop(true), 260);
+    if (backdropTimer2) clearTimeout(backdropTimer2);
+    // Fullscreen/maximize transitions can swallow a single acrylic call, which left
+    // the transparent glass window black after leaving fullscreen. Apply twice:
+    // once after the transition settles and once more shortly after.
+    backdropTimer = setTimeout(() => {
+      refreshBackdrop(true);
+      backdropTimer2 = setTimeout(() => refreshBackdrop(true), 350);
+    }, 120);
   };
   for (const ev of [
     "maximize",
@@ -1446,6 +1483,7 @@ function createWindow() {
   });
   win.on("closed", () => {
     if (backdropTimer) clearTimeout(backdropTimer);
+    if (backdropTimer2) clearTimeout(backdropTimer2);
   });
 
   win.webContents.on("before-input-event", (_e, input) => {

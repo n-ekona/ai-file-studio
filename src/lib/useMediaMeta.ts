@@ -7,6 +7,15 @@ interface Cached {
 }
 
 const cache = new Map<string, Cached>();
+const CACHE_MAX = 300;
+function cacheSet(key: string, value: Cached) {
+  cache.set(key, value);
+  while (cache.size > CACHE_MAX) {
+    const oldest = cache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 const inflight = new Map<string, Promise<Cached>>();
 const queue: { url: string; kind: "video" | "audio"; resolve: (v: Cached) => void; reject: (e: unknown) => void }[] = [];
 let active = 0;
@@ -67,7 +76,7 @@ export function useMediaMeta(url: string | null, kind: "video" | "audio") {
     }
     promise
       .then((value) => {
-        cache.set(url, value);
+        cacheSet(url, value);
         if (!cancelled) setMeta(value);
       })
       .catch(() => {

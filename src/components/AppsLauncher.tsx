@@ -1,10 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useStudio } from "../store/useStudio";
 import { Icon } from "./icons";
 import type { AppEntry, AppFolder } from "../lib/types";
 
-/** Icons come from the OS and never change, so one lookup per path is enough. */
+/** Icons come from the OS and never change, so one lookup per path is enough.
+ *  The map is bounded so a long session with thousands of apps cannot pile up
+ *  decoded icon data URLs. */
 const iconCache = new Map<string, string | null>();
+const ICON_CACHE_MAX = 300;
+function cacheIcon(path: string, url: string | null) {
+  iconCache.set(path, url);
+  while (iconCache.size > ICON_CACHE_MAX) {
+    const oldest = iconCache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    iconCache.delete(oldest);
+  }
+}
 const PAGE = 240;
 
 function useAppIcon(entry: AppEntry) {
@@ -21,7 +32,7 @@ function useAppIcon(entry: AppEntry) {
     void api
       .appIcon(entry.path)
       .then((u) => {
-        iconCache.set(entry.path, u);
+        cacheIcon(entry.path, u);
         if (alive) setUrl(u);
       })
       .catch(() => {
@@ -49,12 +60,16 @@ function AppCard({
   folders,
   currentFolderId,
   menuOpen,
+  selected,
+  onToggle,
   onMenu,
 }: {
   entry: AppEntry;
   folders: AppFolder[];
   currentFolderId: string | null;
   menuOpen: boolean;
+  selected: boolean;
+  onToggle: (path: string) => void;
   onMenu: (open: boolean) => void;
 }) {
   const api = useStudio((s) => s.api);
@@ -65,12 +80,18 @@ function AppCard({
   };
 
   return (
-    <div className="app-card-wrap">
+    <div className={`app-card-wrap ${selected ? "selected" : ""}`}>
       <button
         className="app-card"
-        title={`${entry.path}
-右クリックで場所を開く`}
-        onClick={() => void useStudio.getState().launchApp(entry.path)}
+        data-app-path={entry.path}
+        title={`${entry.path}\n右クリックで場所を開く · Ctrl+クリックで選択`}
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey) {
+            onToggle(entry.path);
+            return;
+          }
+          void useStudio.getState().launchApp(entry.path);
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           void api?.revealPath(entry.path);
@@ -192,6 +213,50 @@ export function AppsLauncher() {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; base: Set<string>; additive: boolean } | null>(null);
+
+  useEffect(() => {
+    void useStudio.getState().loadApps(false);
+  }, []);
+
+  // Drag a box across the grid to select many apps at once (like the file grid).
+  useEffect(() => {
+    const onMove = (ev: PointerEvent) => {
+      const start = dragRef.current;
+      if (!start) return;
+      ev.preventDefault();
+      const x = ev.clientX;
+      const y = ev.clientY;
+      const left = Math.min(start.x, x);
+      const top = Math.min(start.y, y);
+      const width = Math.abs(x - start.x);
+      const height = Math.abs(y - start.y);
+      setMarquee({ left, top, width, height });
+      const hits = new Set<string>();
+      document.querySelectorAll<HTMLElement>(".apps-grid [data-app-path]").forEach((node) => {
+        const r = node.getBoundingClientRect();
+        if (r.bottom < top || r.top > top + height || r.right < left || r.left > left + width) return;
+        const p = node.dataset.appPath;
+        if (p) hits.add(p);
+      });
+      setSelected(start.additive ? new Set([...start.base, ...hits]) : hits);
+    };
+    const onUp = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      setMarquee(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
 
   const openFolder = folders.find((f) => f.id === openFolderId) || null;
 
@@ -224,6 +289,55 @@ export function AppsLauncher() {
 
   useEffect(() => setLimit(PAGE), [query, sort, order, openFolderId]);
   useEffect(() => setMenuFor(null), [openFolderId, query]);
+  // Selection only holds apps that are still visible (query/folder/delete changes).
+  useEffect(() => {
+    const visible = new Set(rows.map((a) => a.path));
+    setSelected((prev) => {
+      const next = new Set([...prev].filter((p) => visible.has(p)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [rows]);
+
+  const toggleSelected = (path: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const launchSelected = async () => {
+    const targets = rows.filter((a) => selected.has(a.path));
+    for (const a of targets) await useStudio.getState().launchApp(a.path);
+  };
+
+  const removeSelected = async () => {
+    const targets = rows.filter((a) => selected.has(a.path));
+    if (!targets.length) return;
+    const ok = await useStudio.getState().askConfirm({
+      title: `${targets.length}件のアプリを一覧から削除しますか？`,
+      note: "一覧から消えるだけです。アプリ本体は削除されません。",
+      confirmLabel: "一覧から削除",
+    });
+    if (!ok) return;
+    await useStudio.getState().removeApps(targets.map((a) => a.path));
+    setSelected(new Set());
+  };
+
+  const beginMarquee = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest(".app-card, .app-folder, .apps-bar, button, input")) return;
+    const additive = e.ctrlKey || e.metaKey || e.shiftKey;
+    dragRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      base: additive ? new Set(selected) : new Set(),
+      additive,
+    };
+    if (!additive) setSelected(new Set());
+  };
 
   const shown = rows.slice(0, limit);
   const sortButtons: { key: "name" | "date" | "dir"; label: string }[] = [
@@ -233,7 +347,11 @@ export function AppsLauncher() {
   ];
 
   return (
-    <div className="apps-view" onClick={() => (menuFor ? setMenuFor(null) : undefined)}>
+    <div
+      className={`apps-view ${marquee ? "selecting" : ""}`}
+      onPointerDown={beginMarquee}
+      onClick={() => (menuFor ? setMenuFor(null) : undefined)}
+    >
       <div className="apps-bar">
         {openFolder ? (
           <button className="btn ghost small" onClick={() => setOpenFolderId(null)}>
@@ -282,6 +400,21 @@ export function AppsLauncher() {
           {scannedAt ? <span className="muted"> · {new Date(scannedAt).toLocaleString("ja-JP")}</span> : null}
         </span>
       </div>
+
+      {selected.size > 0 ? (
+        <div className="apps-selected-bar">
+          <span className="apps-selected-count">{selected.size}件を選択中</span>
+          <button className="btn primary small" onClick={() => void launchSelected()}>
+            <Icon name="play" size={12} /> まとめて起動
+          </button>
+          <button className="btn ghost small" onClick={() => void removeSelected()}>
+            <Icon name="trash" size={12} /> 一覧から削除
+          </button>
+          <button className="btn ghost small" onClick={() => setSelected(new Set())}>
+            選択解除
+          </button>
+        </div>
+      ) : null}
 
       {openFolder ? (
         <div className="apps-folder-head">
@@ -359,6 +492,8 @@ export function AppsLauncher() {
             folders={folders}
             currentFolderId={openFolderId}
             menuOpen={menuFor === a.path}
+            selected={selected.has(a.path)}
+            onToggle={toggleSelected}
             onMenu={(open) => setMenuFor(open ? a.path : null)}
           />
         ))}
@@ -370,6 +505,13 @@ export function AppsLauncher() {
             さらに表示（残り {rows.length - shown.length} 件）
           </button>
         </div>
+      ) : null}
+
+      {marquee ? (
+        <div
+          className="apps-marquee"
+          style={{ left: marquee.left, top: marquee.top, width: marquee.width, height: marquee.height }}
+        />
       ) : null}
     </div>
   );

@@ -2,6 +2,15 @@ import { useEffect, useState } from "react";
 import { decodePeaks } from "./media";
 
 const cache = new Map<string, Float32Array | null>();
+const CACHE_MAX = 120;
+function cacheSet(key: string, value: Float32Array | null) {
+  cache.set(key, value);
+  while (cache.size > CACHE_MAX) {
+    const oldest = cache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 const inflight = new Map<string, Promise<Float32Array | null>>();
 const queue: (() => void)[] = [];
 let active = 0;
@@ -47,7 +56,7 @@ export function useAudioPeaks(url: string | null, size: number, fallbackSeed: st
     }
     promise
       .then((value) => {
-        cache.set(url, value);
+        cacheSet(url, value);
         if (!cancelled) setPeaks(value);
       })
       .finally(() => inflight.delete(url));

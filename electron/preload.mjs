@@ -45,7 +45,7 @@ const api = {
   setLan: (payload) => call("lan:set", payload),
   rotateLanToken: () => call("lan:rotateToken"),
   defaults: () => call("app:defaults"),
-  systemStats: () => call("sys:stats"),
+  systemStats: (opts) => call("sys:stats", opts),
   checkUpdate: () => call("app:checkUpdate"),
   installUpdate: () => call("app:installUpdate"),
   onUpdateStatus: (cb) => on("update:status", cb),
@@ -136,6 +136,8 @@ const api = {
   executeOrganize: (payload) => call("ai:organize:execute", payload),
 
   fileUrl: (absPath) => `appfile://file/?p=${encodeURIComponent(absPath)}`,
+  startDrag: (paths) => ipcRenderer.send("fs:startDrag", { paths }),
+
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file);

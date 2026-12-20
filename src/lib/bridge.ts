@@ -67,7 +67,7 @@ export interface StudioApi {
   lanStatus(): Promise<LanStatus>;
   setLan(payload: { enabled?: boolean; port?: number }): Promise<LanStatus>;
   rotateLanToken(): Promise<LanStatus>;
-  systemStats(): Promise<{ ramTotal: number; ramUsed: number; npu: number | null; appMemoryKB: number; processCount: number }>;
+  systemStats(opts?: { npu?: boolean }): Promise<{ ramTotal: number; ramUsed: number; npu: number | null; appMemoryKB: number; processCount: number }>;
   checkUpdate(): Promise<{ status: string; version?: string | null; message?: string; isUpdateAvailable?: boolean }>;
   installUpdate(): Promise<boolean>;
   onUpdateStatus(cb: (s: { status: string; version?: string; percent?: number; message?: string }) => void): () => void;
@@ -194,6 +194,7 @@ export interface StudioApi {
   }>;
 
   fileUrl(path: string): string;
+  startDrag(paths: string[]): void;
   pathForFile(file: File): string;
   onOpProgress(cb: (p: OpProgress) => void): () => void;
   onIndexProgress(cb: (p: { root?: string; indexed?: number; dirs?: number; done?: boolean }) => void): () => void;

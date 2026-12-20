@@ -125,73 +125,51 @@ export async function listApps({ force = false, cacheDir = "" } = {}) {
   const cacheFile = cacheDir ? path.join(cacheDir, "apps-cache.json") : "";
   const store = await readStore(cacheDir);
 
-  // Try the on-disk cache first, unless a fresh scan was requested.
-  let apps = null;
-  let scannedAt = 0;
-  let cached = false;
-  if (!force && cacheFile) {
-    try {
-      const raw = JSON.parse(await fsp.readFile(cacheFile, "utf8"));
-      const at = Number(raw?.at || 0);
-      if (Array.isArray(raw?.apps) && Date.now() - at < CACHE_MAX_AGE_MS) {
-        apps = raw.apps;
-        scannedAt = at;
-        cached = true;
-      }
-    } catch {
-      // No usable cache: fall through to a fresh scan.
-    }
-  }
+  const hidden = new Set(store.hidden.map(lower));
+  let manual = store.manual.slice();
+  let scannedAt = Number(store.scannedAt) || 0;
 
-  // Fresh scan when there is no (usable) cache.
-  if (!apps) {
-    const deadline = Date.now() + TIME_BUDGET_MS;
+  // Rescan only the folders the user picked. With no picked folder the list stays
+  // empty: a rescan must never fill itself from system folders on its own.
+  if (force && store.sources.length) {
+    const deadline = Date.now() + PICK_BUDGET_MS;
+    const next = [];
     const seen = new Set();
-    apps = [];
-    for (const root of scanRoots()) {
-      if (Date.now() >= deadline || apps.length >= MAX_APPS) break;
-      try {
-        const st = await fsp.stat(root.dir);
-        if (!st.isDirectory()) continue;
-      } catch {
-        continue;
-      }
-      for (const full of await walk(root, deadline)) {
+    for (const source of store.sources) {
+      if (Date.now() >= deadline) break;
+      const st = await fsp.stat(source).catch(() => null);
+      if (!st || !st.isDirectory()) continue;
+      const found = await walk({ dir: source, kind: "picked", depth: MAX_DEPTH_PICKED }, deadline);
+      for (const full of found) {
         const key = lower(full);
-        if (seen.has(key)) continue;
+        if (seen.has(key) || wordless(full)) continue;
         seen.add(key);
         try {
-          apps.push(await entryFor(full));
+          const entry = await entryFor(full, { manual: true });
+          if (!hidden.has(key)) next.push(entry);
         } catch {
           // A file deleted during the scan simply drops out.
         }
       }
     }
+    manual = next;
     scannedAt = Date.now();
-    if (cacheFile) {
-      void fsp.writeFile(cacheFile, JSON.stringify({ at: scannedAt, apps })).catch(() => {});
-    }
-    cached = false;
+    store.manual = manual;
+    store.scannedAt = scannedAt;
+    await writeStore(cacheDir, store);
   }
 
-  // Apps the user removed by hand stay out of the list; added ones join it.
-  const hidden = new Set(store.hidden.map(lower));
+  // Apps the user removed by hand stay out of the list.
   const seenPaths = new Set();
   const merged = [];
-  for (const app of apps) {
+  for (const app of manual) {
     const key = lower(app?.path);
     if (!key || hidden.has(key) || seenPaths.has(key)) continue;
     seenPaths.add(key);
     merged.push(app);
   }
-  for (const m of store.manual) {
-    const key = lower(m?.path);
-    if (!key || hidden.has(key) || seenPaths.has(key)) continue;
-    seenPaths.add(key);
-    merged.push(m);
-  }
   merged.sort((a, b) => String(a.name).localeCompare(String(b.name), "ja"));
-  return { apps: merged, folders: store.folders, scannedAt, cached };
+  return { apps: merged, folders: store.folders, scannedAt, cached: !force };
 }
 
 // ---------------------------------------------------------------- app store
@@ -204,7 +182,7 @@ const STORE_FILE = "apps-store.json";
 const LEGACY_MANUAL_FILE = "manual-apps.json";
 
 function emptyStore() {
-  return { manual: [], hidden: [], folders: [] };
+  return { manual: [], hidden: [], folders: [], sources: [], scannedAt: 0 };
 }
 
 async function readStore(cacheDir) {
@@ -216,6 +194,8 @@ async function readStore(cacheDir) {
       manual: Array.isArray(raw?.manual) ? raw.manual : [],
       hidden: Array.isArray(raw?.hidden) ? raw.hidden.map(String) : [],
       folders: Array.isArray(raw?.folders) ? raw.folders.filter((f) => f && typeof f.id === "string") : [],
+      sources: Array.isArray(raw?.sources) ? raw.sources.map(String).filter(Boolean) : [],
+      scannedAt: Number(raw?.scannedAt) || 0,
     };
   } catch {
     // Migrate the older manual-apps.json, which held only hand-added entries.
@@ -247,6 +227,9 @@ export async function scanAppFolder({ folderPath, cacheDir }) {
   const deadline = Date.now() + PICK_BUDGET_MS;
   const found = await walk({ dir: root, kind: "picked", depth: MAX_DEPTH_PICKED }, deadline);
   const store = await readStore(cacheDir);
+  const sourceKey = lower(root);
+  if (!store.sources.some((s) => lower(s) === sourceKey)) store.sources.push(root);
+  store.scannedAt = Date.now();
   const hidden = new Set(store.hidden.map(lower));
   const known = new Set(store.manual.map((a) => lower(a?.path)));
   const added = [];

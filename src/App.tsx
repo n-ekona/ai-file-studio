@@ -100,8 +100,8 @@ export default function App() {
     const scheduleRefresh = () => {
       if (refreshTimer !== null) window.clearInterval(refreshTimer);
       refreshTimer = window.setInterval(() => {
-        if (alive && document.hasFocus()) void captureBackdrop();
-      }, 2500);
+        if (alive && document.hasFocus() && !document.hidden) void captureBackdrop();
+      }, 5000);
     };
     scheduleRefresh();
     const onFocus = () => {

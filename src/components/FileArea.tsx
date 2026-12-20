@@ -193,10 +193,20 @@ function FileCard({
         const state = useStudio.getState();
         const paths = state.selection.includes(entry.path) ? state.selection : [entry.path];
         if (!state.selection.includes(entry.path)) state.select(entry.path);
-        e.dataTransfer.setData("application/x-afs-paths", JSON.stringify(paths));
-        e.dataTransfer.effectAllowed = "copyMove";
         setDragging(true);
         markDragCursor(true);
+        // Native Windows drag: other apps (Explorer, editors...) receive the real paths.
+        if (api?.startDrag) {
+          e.preventDefault();
+          api.startDrag(paths);
+          window.setTimeout(() => {
+            setDragging(false);
+            markDragCursor(false);
+          }, 4000);
+          return;
+        }
+        e.dataTransfer.setData("application/x-afs-paths", JSON.stringify(paths));
+        e.dataTransfer.effectAllowed = "copyMove";
       }}
       onDragEnd={() => {
         setDragging(false);
@@ -719,10 +729,21 @@ export function FileArea() {
       onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
         const state = useStudio.getState();
         const paths = state.selection.includes(entry.path) ? state.selection : [entry.path];
-        e.dataTransfer.setData("application/x-afs-paths", JSON.stringify(paths));
-        e.dataTransfer.effectAllowed = "copyMove";
         e.currentTarget.classList.add("dragging");
         markDragCursor(true);
+        // Native Windows drag: other apps (Explorer, editors...) receive the real paths.
+        if (api?.startDrag) {
+          e.preventDefault();
+          api.startDrag(paths);
+          const node = e.currentTarget;
+          window.setTimeout(() => {
+            node.classList.remove("dragging");
+            markDragCursor(false);
+          }, 4000);
+          return;
+        }
+        e.dataTransfer.setData("application/x-afs-paths", JSON.stringify(paths));
+        e.dataTransfer.effectAllowed = "copyMove";
       },
       onDragEnd: (e: React.DragEvent<HTMLDivElement>) => {
         e.currentTarget.classList.remove("dragging");
