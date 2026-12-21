@@ -15,8 +15,8 @@ const folderPreviewInflight = new Map<string, Promise<string[]>>();
 const FOLDER_PREVIEW_TTL = 120_000;
 // Only the tiles near the viewport keep a preview: scrolling a big folder must not
 // grow these maps (and the JPEG thumbnails they hold) for the whole session.
-const THUMB_CACHE_MAX = 240;
-const FOLDER_PREVIEW_CACHE_MAX = 60;
+const THUMB_CACHE_MAX = 140;
+const FOLDER_PREVIEW_CACHE_MAX = 36;
 
 /** Insert into a Map and drop the oldest keys past `max` (simple FIFO, no timers). */
 function capSet<K, V>(map: Map<K, V>, key: K, value: V, max: number) {
@@ -91,6 +91,9 @@ function useThumb(entry: FileEntry) {
       return;
     }
     let alive = true;
+    // A tile that scrolls out of view cancels its PDF render, so the PDFs that
+    // are still on screen do not wait behind work nobody can see any more.
+    const ctrl = entry.ext === "pdf" ? new AbortController() : null;
     let req = thumbInflight.get(key);
     if (!req) {
       const shell = () =>
@@ -102,7 +105,10 @@ function useThumb(entry: FileEntry) {
       // The Windows Shell has no PDF thumbnail provider on every machine, so the
       // first page is drawn with pdf.js. The Shell stays as the fallback.
       req = (entry.ext === "pdf"
-        ? pdfThumb(api.fileUrl(entry.path), key, px).catch(shell)
+        ? pdfThumb(api.fileUrl(entry.path), key, px, ctrl?.signal).catch((err) => {
+            if (ctrl?.signal.aborted) throw err;
+            return shell();
+          })
         : shell()
       ).catch(() => "");
       thumbInflight.set(key, req);
@@ -115,6 +121,7 @@ function useThumb(entry: FileEntry) {
       .finally(() => thumbInflight.delete(key));
     return () => {
       alive = false;
+      ctrl?.abort();
     };
   }, [api, entry.path, entry.isDir, entry.kind, entry.mtime, entry.size, key]);
 
@@ -395,6 +402,7 @@ function ContextMenu({
   const api = store.api;
   const targets = selection.includes(entry.path) ? selection : [entry.path];
   const single = targets.length === 1;
+  const archives = targets.filter((p) => /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|lzh)$/i.test(p));
   const pinned = useStudio((s) => (s.settings.pinnedPaths || []).includes(entry.path));
 
   useEffect(() => {
@@ -423,6 +431,11 @@ function ContextMenu({
       <button onClick={run(() => void api?.revealPath(entry.path))}>
         <Icon name="folder" size={14} /> エクスプローラーで表示
       </button>
+      {archives.length ? (
+        <button onClick={run(() => void store.extractArchives(archives))}>
+          <Icon name="archive" size={14} /> ここに展開
+        </button>
+      ) : null}
       <button onClick={run(() => void store.togglePin(entry.path))}>
         <Icon name="pin" size={14} /> {pinned ? "ピン留めを解除" : "ピン留め"}
       </button>
@@ -816,10 +829,23 @@ export function FileArea() {
     >
       {mode === "details" ? (
         <div className="details-head">
-          <button onClick={() => void useStudio.getState().sortBy("name")}>名前</button>
-          <button onClick={() => void useStudio.getState().sortBy("kind")}>種類</button>
-          <button onClick={() => void useStudio.getState().sortBy("size")}>サイズ</button>
-          <button onClick={() => void useStudio.getState().sortBy("date")}>更新日時</button>
+          {(
+            [
+              ["name", "名前"],
+              ["kind", "種類"],
+              ["size", "サイズ"],
+              ["date", "更新日時"],
+            ] as const
+          ).map(([key, label]) => (
+            <button key={key} title={`${label}で並び替え`} onClick={() => void useStudio.getState().sortBy(key)}>
+              {label}
+              {settings.sort === key ? (
+                <span className="sort-mark" aria-label={settings.order === "asc" ? "昇順" : "降順"}>
+                  {settings.order === "asc" ? " ▲" : " ▼"}
+                </span>
+              ) : null}
+            </button>
+          ))}
           <span>パス</span>
         </div>
       ) : null}

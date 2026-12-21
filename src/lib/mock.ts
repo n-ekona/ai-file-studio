@@ -514,6 +514,15 @@ export function createMockApi(): StudioApi {
     async compressZip() {
       return null;
     },
+    async extractArchive() {
+      throw new Error("展開はデスクトップ版で利用できます");
+    },
+    async openMiniPlayer() {
+      return false;
+    },
+    async closeMiniPlayer() {
+      return false;
+    },
     async mkdir(parent, name) {
       TREE[parent] ||= [];
       TREE[parent].push({ name, size: 0, ageDays: 0, kind: "folder" });

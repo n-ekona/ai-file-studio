@@ -124,7 +124,9 @@ export class ThumbnailService {
       throw err;
     }
     const dest = this.fileFor(key);
-    const data = image.toJPEG(75);
+    // 62 is a good trade: the tile is small on screen, and the file stays
+    // clear while taking much less space in the cache and in memory.
+    const data = image.toJPEG(62);
     await fsp.writeFile(`${dest}.tmp`, data);
     await fsp.rename(`${dest}.tmp`, dest);
     return { key, path: dest, cached: false, width: image.getSize().width };

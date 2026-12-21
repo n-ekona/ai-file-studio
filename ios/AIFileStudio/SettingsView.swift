@@ -43,7 +43,7 @@ struct SetupView: View {
                 } header: {
                     Text("PCを使わない")
                 } footer: {
-                    Text("iPhone の中のファイルだけで閲覧・検索・整理を行います。")
+                    Text("iPhone の中のファイルや、NAS・ネットワーク上のファイルを閲覧・検索・整理します。")
                 }
             }
             .navigationTitle("AI File Studio")
@@ -96,7 +96,7 @@ struct SettingsView: View {
         } header: {
             Text("この iPhone だけで使う")
         } footer: {
-            Text("「この iPhone 内」は「ファイル」アプリの「このiPhone内 → AI File Studio」に表示されます。「フォルダを追加」で「ファイル」アプリ内の他のフォルダ（iCloud Drive など）も選べます。")
+            Text("「この iPhone 内」は「ファイル」アプリの「このiPhone内 → AI File Studio」に表示されます。「フォルダを追加」では、iCloud Drive や、事前に「ファイル」アプリの「共有」→「サーバに接続」で追加した NAS（SMB）などのネットワーク上のフォルダも選べます。")
         }
 
         if let error = app.errorMessage {
@@ -143,7 +143,7 @@ struct SettingsView: View {
                 app.useLocal()
             }
         } footer: {
-            Text("iPhone の中のファイルだけで使うモードに切り替えます。")
+            Text("iPhone の中やネットワーク上のファイルを使うモードに切り替えます。")
         }
     }
 }

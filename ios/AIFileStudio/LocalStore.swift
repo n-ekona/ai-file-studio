@@ -39,10 +39,30 @@ final class LocalStore {
     private let docsPath: String
     private(set) var roots: [LocalRoot] = []
     private var accessedURLs: [URL] = []
+    /// The URL each root was opened with. Network shares (SMB) and cloud folders
+    /// only work through the URL the picker gave us, so files are opened relative
+    /// to this URL instead of a plain file path.
+    private var rootURLs: [String: URL] = [:]
 
     init() {
         docsPath = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].path
+        rootURLs[docsPath] = URL(fileURLWithPath: docsPath, isDirectory: true)
         load()
+    }
+
+    /// URL for a path inside one of the roots, or a plain file URL otherwise.
+    func url(forPath path: String) -> URL {
+        var best: (String, URL)?
+        for (rootPath, rootURL) in rootURLs where path == rootPath || path.hasPrefix(rootPath + "/") {
+            if best == nil || rootPath.count > best!.0.count {
+                best = (rootPath, rootURL)
+            }
+        }
+        if let best {
+            let relative = String(path.dropFirst(best.0.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return relative.isEmpty ? best.1 : best.1.appendingPathComponent(relative)
+        }
+        return URL(fileURLWithPath: path)
     }
 
     // MARK: - Roots
@@ -64,6 +84,7 @@ final class LocalStore {
             }
             if !roots.contains(where: { $0.path == root.path }) {
                 roots.append(root)
+                rootURLs[root.path] = url
             }
         }
     }
@@ -91,6 +112,7 @@ final class LocalStore {
             accessedURLs.append(url)
         }
         roots.append(LocalRoot(name: url.lastPathComponent, path: path, bookmark: bookmark, isDocuments: false))
+        rootURLs[path] = url
         persist()
         return true
     }
@@ -98,6 +120,7 @@ final class LocalStore {
     func removeFolder(path: String) {
         guard let index = roots.firstIndex(where: { $0.path == path && !$0.isDocuments }) else { return }
         let root = roots.remove(at: index)
+        rootURLs.removeValue(forKey: root.path)
         if let match = accessedURLs.firstIndex(where: { $0.path == root.path }) {
             accessedURLs[match].stopAccessingSecurityScopedResource()
             accessedURLs.remove(at: match)
@@ -131,7 +154,12 @@ final class LocalStore {
 
     private func makeEntry(url: URL) -> Entry? {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
-        let isDir = values?.isDirectory ?? false
+        var isDir = values?.isDirectory ?? false
+        if values == nil {
+            // Network files may not return resource values until they are fetched.
+            var checked: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &checked) { isDir = checked.boolValue }
+        }
         let name = url.lastPathComponent
         guard !name.isEmpty else { return nil }
         let ext = url.pathExtension.lowercased()
@@ -153,9 +181,12 @@ final class LocalStore {
         guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
             throw LocalError.notFound(path)
         }
-        let names = (try? fm.contentsOfDirectory(atPath: path)) ?? []
-        let dirURL = URL(fileURLWithPath: path)
-        var entries = names.compactMap { makeEntry(url: dirURL.appendingPathComponent($0)) }
+        // List by URL, not by path: network (SMB) folders only list correctly
+        // through the URL the picker returned.
+        let dirURL = url(forPath: path)
+        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let urls = (try? fm.contentsOfDirectory(at: dirURL, includingPropertiesForKeys: keys, options: [])) ?? []
+        var entries = urls.compactMap { makeEntry(url: $0) }
         entries.sort { a, b in
             if a.isDir != b.isDir { return a.isDir }
             return a.name.localizedStandardCompare(b.name) == .orderedAscending
@@ -165,8 +196,8 @@ final class LocalStore {
     }
 
     private func parentPath(of path: String) -> String? {
-        let url = URL(fileURLWithPath: path)
-        let parent = url.deletingLastPathComponent().path
+        let itemURL = url(forPath: path)
+        let parent = itemURL.deletingLastPathComponent().path
         guard parent != path else { return nil }
         for root in roots {
             if parent == root.path || parent.hasPrefix(root.path + "/") { return parent }
@@ -178,7 +209,7 @@ final class LocalStore {
         var files: [URL] = []
         let keys: [URLResourceKey] = [.isDirectoryKey]
         for root in roots {
-            let rootURL = URL(fileURLWithPath: root.path)
+            let rootURL = url(forPath: root.path)
             guard let enumerator = fm.enumerator(at: rootURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             for case let url as URL in enumerator {
                 let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
@@ -193,9 +224,9 @@ final class LocalStore {
     // MARK: - Thumbnails
 
     func thumbData(path: String, px: Int) async -> Data? {
-        let url = URL(fileURLWithPath: path)
+        let itemURL = url(forPath: path)
         let size = CGSize(width: CGFloat(px), height: CGFloat(px))
-        let request = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: 1, representationTypes: .thumbnail)
+        let request = QLThumbnailGenerator.Request(fileAt: itemURL, size: size, scale: 1, representationTypes: .thumbnail)
         guard let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return nil }
         return representation.uiImage.jpegData(compressionQuality: 0.7)
     }
@@ -367,13 +398,14 @@ final class LocalStore {
     }
 
     func propose(root: String, instruction: String) throws -> ProposalResponse {
-        let rootURL = URL(fileURLWithPath: root)
+        let rootURL = url(forPath: root)
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: root, isDirectory: &isDir), isDir.boolValue else {
             throw LocalError.notFound(root)
         }
-        let names = (try? fm.contentsOfDirectory(atPath: root)) ?? []
-        let entries = names.compactMap { makeEntry(url: rootURL.appendingPathComponent($0)) }.filter { !$0.isDir && !$0.name.hasPrefix(".") }
+        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let urls = (try? fm.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: keys, options: [])) ?? []
+        let entries = urls.compactMap { makeEntry(url: $0) }.filter { !$0.isDir && !$0.name.hasPrefix(".") }
 
         let q = instruction.lowercased()
         let grouping: Grouping
@@ -416,7 +448,7 @@ final class LocalStore {
             let folderPath = rootURL.appendingPathComponent(name).path
             operations.append(Operation(type: "create_folder", source: nil, destination: folderPath, reason: "格納先フォルダ", confidence: nil))
             for file in files {
-                let destination = URL(fileURLWithPath: folderPath).appendingPathComponent(file.name).path
+                let destination = rootURL.appendingPathComponent(name).appendingPathComponent(file.name).path
                 operations.append(Operation(type: "move", source: file.path, destination: destination, reason: "\(ruleName)に分類", confidence: nil))
             }
             groups.append(ProposalGroup(name: name, description: nil, count: files.count))
@@ -436,10 +468,10 @@ final class LocalStore {
 
     private func uniquePath(_ path: String) -> String {
         guard fm.fileExists(atPath: path) else { return path }
-        let url = URL(fileURLWithPath: path)
-        let dir = url.deletingLastPathComponent()
-        let ext = url.pathExtension
-        let base = url.deletingPathExtension().lastPathComponent
+        let itemURL = url(forPath: path)
+        let dir = itemURL.deletingLastPathComponent()
+        let ext = itemURL.pathExtension
+        let base = itemURL.deletingPathExtension().lastPathComponent
         var index = 2
         while true {
             let name = ext.isEmpty ? "\(base) \(index)" : "\(base) \(index).\(ext)"
@@ -458,7 +490,7 @@ final class LocalStore {
                     guard let destination = op.destination, !destination.isEmpty else {
                         throw LocalError.failed("作成先がありません")
                     }
-                    try fm.createDirectory(atPath: destination, withIntermediateDirectories: true)
+                    try fm.createDirectory(at: url(forPath: destination), withIntermediateDirectories: true)
                     results.append(ExecutedOperation(ok: true, type: op.type, from: nil, to: destination, path: nil, error: nil))
                 case "move", "copy", "rename":
                     guard let source = op.source, let destination = op.destination else {
@@ -468,10 +500,12 @@ final class LocalStore {
                         throw LocalError.failed("元のファイルが見つかりません")
                     }
                     let finalDestination = uniquePath(destination)
+                    let sourceURL = url(forPath: source)
+                    let destinationURL = url(forPath: finalDestination)
                     if op.type == "copy" {
-                        try fm.copyItem(atPath: source, toPath: finalDestination)
+                        try fm.copyItem(at: sourceURL, to: destinationURL)
                     } else {
-                        try fm.moveItem(atPath: source, toPath: finalDestination)
+                        try fm.moveItem(at: sourceURL, to: destinationURL)
                     }
                     results.append(ExecutedOperation(ok: true, type: op.type, from: source, to: finalDestination, path: nil, error: nil))
                 case "trash", "delete":
@@ -481,7 +515,7 @@ final class LocalStore {
                     guard fm.fileExists(atPath: source) else {
                         throw LocalError.failed("ファイルが見つかりません")
                     }
-                    try fm.removeItem(atPath: source)
+                    try fm.removeItem(at: url(forPath: source))
                     results.append(ExecutedOperation(ok: true, type: op.type, from: source, to: nil, path: nil, error: nil))
                 default:
                     throw LocalError.failed("この操作には対応していません: \(op.type)")

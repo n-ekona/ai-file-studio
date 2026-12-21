@@ -156,22 +156,71 @@ const cache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 // Each entry is a JPEG data URL (tens of KB) and the source PDF stays open while
 // it renders. Keep only the tiles that were seen recently.
-const CACHE_MAX = 80;
+const CACHE_MAX = 60;
 // A damaged PDF must not keep a tile empty forever: give up and let the Shell try.
 const RENDER_TIMEOUT = 20000;
 
-async function render(fileUrl: string, px: number): Promise<string> {
-  const res = await fetch(fileUrl);
+// A folder can show dozens of PDFs in one frame. Parsing and drawing all of
+// them at once spikes the CPU and holds several documents in memory together,
+// so only a few renders run at a time and the rest wait in a short queue.
+// Tiles that scroll out of view cancel their request and leave the queue.
+const MAX_PARALLEL = 2;
+let running = 0;
+const waiting: Array<() => void> = [];
+
+function abortError() {
+  return new DOMException("Aborted", "AbortError");
+}
+
+function acquire(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortError());
+      return;
+    }
+    const begin = () => {
+      running++;
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    const onAbort = () => {
+      const i = waiting.indexOf(begin);
+      if (i >= 0) waiting.splice(i, 1);
+      reject(abortError());
+    };
+    if (running < MAX_PARALLEL) {
+      begin();
+    } else {
+      waiting.push(begin);
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+}
+
+function release() {
+  running--;
+  const next = waiting.shift();
+  if (next) next();
+}
+
+async function render(fileUrl: string, px: number, signal: AbortSignal): Promise<string> {
+  const res = await fetch(fileUrl, { signal });
   if (!res.ok) throw new Error("PDFを読み込めませんでした");
   const data = new Uint8Array(await res.arrayBuffer());
+  if (signal.aborted) throw abortError();
   const pdfjs = await loadPdfjs();
   const task = pdfjs.getDocument({ data });
   const doc = await task.promise;
   try {
+    if (signal.aborted) throw abortError();
+    // Only the first page is read and drawn. The rest of the document is never
+    // rendered, so a long file costs the same as a one-page file here.
     const page = await doc.getPage(1);
     const base = page.getViewport({ scale: 1 });
-    // Two pixels per CSS pixel keeps the tile sharp on high-DPI screens.
-    const scale = Math.min(3, (px * 2) / Math.max(base.width, base.height));
+    // Size the canvas to the screen density instead of a fixed 2x: on a normal
+    // display that is 4x fewer pixels to draw and to encode.
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const scale = Math.min(3, (px * dpr) / Math.max(base.width, base.height));
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(viewport.width));
@@ -179,39 +228,74 @@ async function render(fileUrl: string, px: number): Promise<string> {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("PDFの描画に失敗しました");
     // PDF pages are white; a transparent background would show the tile colour.
-    await page.render({ canvas, canvasContext: ctx, viewport, background: "#ffffff" }).promise;
+    const renderTask = page.render({ canvas, canvasContext: ctx, viewport, background: "#ffffff" });
+    const onAbort = () => {
+      try {
+        renderTask.cancel();
+      } catch {
+        /* already finished */
+      }
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      await renderTask.promise;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
     page.cleanup();
-    return canvas.toDataURL("image/jpeg", 0.82);
+    // WebP keeps the same look at a smaller size than JPEG; Chromium writes it
+    // straight from the canvas. Old engines fall back to a lighter JPEG.
+    const url = canvas.toDataURL("image/webp", 0.72);
+    return url.startsWith("data:image/webp") ? url : canvas.toDataURL("image/jpeg", 0.68);
   } finally {
     void task.destroy();
   }
 }
 
 /** Cached first-page preview of a PDF, as a data URL. */
-export function pdfThumb(fileUrl: string, key: string, px: number): Promise<string> {
+export function pdfThumb(fileUrl: string, key: string, px: number, signal?: AbortSignal): Promise<string> {
   const hit = cache.get(key);
   if (hit) return Promise.resolve(hit);
-  let req = inflight.get(key);
-  if (!req) {
-    let timer = 0;
-    const timeout = new Promise<string>((_, reject) => {
-      timer = window.setTimeout(() => reject(new Error("PDFの描画がタイムアウトしました")), RENDER_TIMEOUT);
-    });
-    req = Promise.race([render(fileUrl, px), timeout])
-      .then((url) => {
-        cache.set(key, url);
-        while (cache.size > CACHE_MAX) {
-          const oldest = cache.keys().next().value as string | undefined;
-          if (oldest === undefined) break;
-          cache.delete(oldest);
-        }
-        return url;
-      })
-      .finally(() => {
-        window.clearTimeout(timer);
-        inflight.delete(key);
-      });
-    inflight.set(key, req);
+  const shared = inflight.get(key);
+  if (shared) return shared;
+
+  const ctrl = new AbortController();
+  const link = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) return Promise.reject(abortError());
+    signal.addEventListener("abort", link, { once: true });
   }
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, RENDER_TIMEOUT);
+
+  const req = (async () => {
+    await acquire(ctrl.signal);
+    try {
+      return await render(fileUrl, px, ctrl.signal);
+    } catch (err) {
+      if (timedOut) throw new Error("PDFの描画がタイムアウトしました");
+      throw err;
+    } finally {
+      release();
+    }
+  })()
+    .then((url) => {
+      cache.set(key, url);
+      while (cache.size > CACHE_MAX) {
+        const oldest = cache.keys().next().value as string | undefined;
+        if (oldest === undefined) break;
+        cache.delete(oldest);
+      }
+      return url;
+    })
+    .finally(() => {
+      window.clearTimeout(timer);
+      signal?.removeEventListener("abort", link);
+      if (inflight.get(key) === req) inflight.delete(key);
+    });
+  inflight.set(key, req);
   return req;
 }

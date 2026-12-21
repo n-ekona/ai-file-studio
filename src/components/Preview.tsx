@@ -214,6 +214,16 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
         </select>
         <button
           className="icon-btn"
+          title="ピクチャインピクチャ（小窓で再生）"
+          disabled={!isDesktop}
+          onClick={() =>
+            void api.openMiniPlayer(entry.path, "video").catch((e) => setError((e as Error).message))
+          }
+        >
+          <Icon name="pip" size={14} />
+        </button>
+        <button
+          className="icon-btn"
           title="フルスクリーン"
           onClick={() => void ref.current?.requestFullscreen?.()}
         >
@@ -451,6 +461,16 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
         </select>
         <button className={`btn ghost small ${spectrogram ? "active" : ""}`} onClick={() => setSpectrogram((v) => !v)}>
           スペクトログラム
+        </button>
+        <button
+          className="btn ghost small"
+          title="ピクチャインピクチャ（小窓で再生）"
+          disabled={!isDesktop}
+          onClick={() =>
+            void api.openMiniPlayer(entry.path, "audio").catch((e) => setError((e as Error).message))
+          }
+        >
+          <Icon name="pip" size={13} /> 小窓で再生
         </button>
       </div>
       {spectrogram ? (
@@ -696,6 +716,12 @@ export function PreviewPanel() {
   const [insight, setInsight] = useState<{ summary: string; model: string; confidence: number | null } | null>(null);
   const [tagDraft, setTagDraft] = useState("");
   const [pdfFull, setPdfFull] = useState(false);
+  // Height of the PDF viewer. Dragging the bar between the viewer and the file
+  // details changes it, so the details never stay half hidden.
+  const [pdfHeight, setPdfHeight] = useState<number | null>(null);
+  const [pdfDragging, setPdfDragging] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const pdfDrag = useRef(false);
   // Chromium's built-in PDF viewer cannot read files through the custom appfile://
   // protocol (it only renders its placeholder CSS), so fetch the bytes and hand
   // the viewer a blob: URL instead.
@@ -758,7 +784,33 @@ export function PreviewPanel() {
 
   useEffect(() => {
     setPdfFull(false);
+    setPdfHeight(null);
   }, [entry?.path]);
+
+  // Drag the bar below the PDF viewer to resize it (120px minimum for each side).
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const body = bodyRef.current;
+      if (!pdfDrag.current || !body) return;
+      const rect = body.getBoundingClientRect();
+      const max = Math.max(140, rect.height - 120);
+      setPdfHeight(Math.min(Math.max(e.clientY - rect.top, 120), max));
+    };
+    const onUp = () => {
+      if (!pdfDrag.current) return;
+      pdfDrag.current = false;
+      setPdfDragging(false);
+      document.body.style.cursor = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
 
   // Escape leaves the in-app full-screen PDF view before anything else reacts to it.
   useEffect(() => {
@@ -788,6 +840,8 @@ export function PreviewPanel() {
   }
 
   const tags = tagsMap[entry.path] || [];
+  // PDF on desktop uses a two-part layout: viewer on top, details below, with a drag bar.
+  const isPdfSplit = entry.ext === "pdf" && isDesktop;
   const related = entry.isDir
     ? []
     : listing.entries
@@ -824,7 +878,7 @@ export function PreviewPanel() {
         </div>
       </div>
 
-      <div className="preview-body">
+      <div className={`preview-body ${isPdfSplit ? "pdf-body" : ""}`} ref={bodyRef}>
         {entry.kind === "image" ? (
           SHELL_IMAGE_EXT.has(entry.ext) ? <ShellImagePreview entry={entry} /> : <ImagePreview entry={entry} />
         ) : null}
@@ -833,18 +887,37 @@ export function PreviewPanel() {
         {entry.kind === "model3d" ? <ModelPreview entry={entry} /> : null}
         {entry.ext === "pdf" ? (
           isDesktop ? (
-            <div className="pdf-wrap">
-              {pdfError ? (
-                <div className="media-error">{pdfError}</div>
-              ) : pdfUrl ? (
-                <iframe className="pdf-frame" src={pdfUrl} title={entry.name} />
-              ) : (
-                <div className="media-loading"><span className="spinner" /> PDFを読み込み中…</div>
-              )}
-              <button className="pdf-expand" title="全画面で表示" onClick={() => setPdfFull(true)}>
-                <Icon name="fullscreen" size={13} /> 全画面
-              </button>
-            </div>
+            <>
+              <div
+                className={`pdf-wrap ${pdfDragging ? "dragging" : ""}`}
+                style={pdfHeight != null ? { height: pdfHeight } : undefined}
+              >
+                {pdfError ? (
+                  <div className="media-error">{pdfError}</div>
+                ) : pdfUrl ? (
+                  <iframe className="pdf-frame" src={pdfUrl} title={entry.name} />
+                ) : (
+                  <div className="media-loading"><span className="spinner" /> PDFを読み込み中…</div>
+                )}
+                <button className="pdf-expand" title="全画面で表示" onClick={() => setPdfFull(true)}>
+                  <Icon name="fullscreen" size={13} /> 全画面
+                </button>
+              </div>
+              <div
+                className="v-splitter"
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="PDFプレビューと詳細の境界（ドラッグで高さを変更）"
+                title="ドラッグで高さを変更（ダブルクリックで戻す）"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  pdfDrag.current = true;
+                  setPdfDragging(true);
+                  document.body.style.cursor = "row-resize";
+                }}
+                onDoubleClick={() => setPdfHeight(null)}
+              />
+            </>
           ) : (
             <div className="media-error">PDFプレビューはデスクトップ版で利用できます</div>
           )
@@ -857,9 +930,15 @@ export function PreviewPanel() {
             </div>
             <span className="generic-kind">{entry.isDir ? "フォルダ" : `${kindLabel(entry.kind)} · ${entry.ext.toUpperCase() || "—"}`}</span>
             <span className="muted">{formatBytes(entry.size)}</span>
+            {entry.kind === "archive" && isDesktop ? (
+              <button className="btn small" onClick={() => void useStudio.getState().extractArchives([entry.path])}>
+                <Icon name="archive" size={13} /> ここに展開
+              </button>
+            ) : null}
           </div>
         ) : null}
 
+        <div className="preview-details">
         <div className="preview-section">
           <h4>ファイル情報</h4>
           <InfoRow label="サイズ" value={entry.isDir ? "—" : formatBytes(entry.size)} />
@@ -964,6 +1043,7 @@ export function PreviewPanel() {
             </div>
           </div>
         ) : null}
+        </div>
       </div>
 
       {pdfFull && entry.ext === "pdf" && isDesktop ? (

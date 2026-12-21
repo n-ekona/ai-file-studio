@@ -14,6 +14,7 @@ import os from "node:os";
 import { StudioDb } from "./services/db.mjs";
 import * as fsSvc from "./services/fs-service.mjs";
 import { listApps, removeApp, saveAppFolders, scanAppFolder } from "./services/apps-service.mjs";
+import { createAppIconResolver } from "./services/app-icons.mjs";
 import { mimeOf } from "./services/kinds.mjs";
 import { findFfmpeg, clipVideoToFile, clipAudioToFile, compressVideoToFile } from "./services/media-tools.mjs";
 import { ThumbnailService } from "./services/thumbnails.mjs";
@@ -532,6 +533,115 @@ function registerIpc() {
     await exec("powershell.exe", ["-NoProfile", "-Command", ps], { windowsHide: true });
     return dest;
   });
+  // Extract an archive (zip, 7z, rar, tar, gz...) into a folder beside it.
+  // 7-Zip is used when installed; Windows' own tar.exe (libarchive) covers zip and
+  // 7z on machines without it, and PowerShell Expand-Archive is the last resort for zip.
+  handle("fs:extractArchive", async (args) => {
+    const archive = String(args?.path || "");
+    if (!archive) throw new Error("展開するファイルがありません");
+    if (!fs.existsSync(archive)) throw new Error("ファイルが見つかりません");
+    const ext = path.extname(archive).slice(1).toLowerCase();
+    const base = path.basename(archive, path.extname(archive)).trim() || "extracted";
+    const parent = path.dirname(archive);
+    // Never write into an existing folder: "name", "name (2)", ...
+    let dest = path.join(parent, base);
+    let n = 2;
+    while (fs.existsSync(dest)) {
+      dest = path.join(parent, `${base} (${n})`);
+      n++;
+    }
+    await fsp.mkdir(dest, { recursive: true });
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const exec = promisify(execFile);
+    const errors = [];
+    const sevenZip = [
+      path.join(process.env.ProgramFiles || "C:\\Program Files", "7-Zip", "7z.exe"),
+      path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "7-Zip", "7z.exe"),
+    ].find((p) => fs.existsSync(p));
+    if (sevenZip) {
+      try {
+        await exec(sevenZip, ["x", "-y", `-o${dest}`, archive], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+        return { path: dest, tool: "7-Zip" };
+      } catch (err) {
+        errors.push(String(err?.stderr || err?.message || err).trim());
+      }
+    }
+    const tarExe = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    if (fs.existsSync(tarExe)) {
+      try {
+        await exec(tarExe, ["-xf", archive, "-C", dest], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+        return { path: dest, tool: "tar" };
+      } catch (err) {
+        errors.push(String(err?.stderr || err?.message || err).trim());
+      }
+    }
+    if (ext === "zip") {
+      try {
+        const ps = `Expand-Archive -LiteralPath '${archive.replace(/'/g, "''")}' -DestinationPath '${dest.replace(/'/g, "''")}' -Force`;
+        await exec("powershell.exe", ["-NoProfile", "-Command", ps], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+        return { path: dest, tool: "Expand-Archive" };
+      } catch (err) {
+        errors.push(String(err?.stderr || err?.message || err).trim());
+      }
+    }
+    // Nothing worked: remove the empty folder we made so no clutter stays behind.
+    await fsp.rm(dest, { recursive: true, force: true }).catch(() => {});
+    const hint = sevenZip ? "" : "（.7z や .rar を展開するには 7-Zip をインストールしてください）";
+    throw new Error(`展開できませんでした${hint}${errors.length ? `: ${errors[0].split(/\r?\n/).pop()}` : ""}`);
+  });
+  // Mini player window (picture-in-picture): a small always-on-top window that
+  // shows only the video or audio player for one file.
+  handle("pip:open", async (args) => {
+    const target = String(args?.path || "");
+    const kind = args?.kind === "audio" ? "audio" : "video";
+    if (!target || !fs.existsSync(target)) throw new Error("ファイルが見つかりません");
+    if (miniPlayerWin && !miniPlayerWin.isDestroyed()) {
+      miniPlayerWin.close();
+      miniPlayerWin = null;
+    }
+    const win = new BrowserWindow({
+      width: kind === "video" ? 480 : 380,
+      height: kind === "video" ? 320 : 150,
+      minWidth: 280,
+      minHeight: kind === "video" ? 200 : 110,
+      title: path.basename(target),
+      icon: appIconPath(),
+      frame: false,
+      alwaysOnTop: true,
+      show: false,
+      backgroundColor: "#0d0f13",
+      webPreferences: {
+        preload: path.join(__dirname, "preload.mjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        autoplayPolicy: "no-user-gesture-required",
+      },
+    });
+    miniPlayerWin = win;
+    try {
+      win.setAlwaysOnTop(true, "floating");
+    } catch {
+      /* older Windows */
+    }
+    win.once("ready-to-show", () => win.show());
+    win.on("closed", () => {
+      if (miniPlayerWin === win) miniPlayerWin = null;
+    });
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    if (devUrl) {
+      await win.loadURL(`${devUrl}${devUrl.includes("?") ? "&" : "?"}mini=${kind}&p=${encodeURIComponent(target)}`);
+    } else {
+      await win.loadFile(path.join(__dirname, "..", "dist", "index.html"), { query: { mini: kind, p: target } });
+    }
+    return true;
+  });
+  handle("pip:close", async () => {
+    if (miniPlayerWin && !miniPlayerWin.isDestroyed()) miniPlayerWin.close();
+    miniPlayerWin = null;
+    return true;
+  });
   handle("fs:mkdir", async (args) => fsSvc.createFolder(args.parent, args.name));
   handle("fs:saveDropped", async (args) => {
     const destDir = args?.destDir;
@@ -650,6 +760,7 @@ function registerIpc() {
   // A manual reload must bypass the short-lived name/stat caches, otherwise an edited
   // file keeps its old timestamp (and its old thumbnail) for up to a minute.
   const appIconCache = new Map();
+  const resolveAppIcon = createAppIconResolver({ app, shell, nativeImage });
   handle("apps:list", async (args) =>
     listApps({ force: Boolean(args?.force), cacheDir: app.getPath("userData") }),
   );
@@ -658,8 +769,8 @@ function registerIpc() {
     if (!target) return null;
     if (appIconCache.has(target)) return appIconCache.get(target);
     try {
-      const img = await app.getFileIcon(target, { size: "large" });
-      const url = img.isEmpty() ? null : img.resize({ width: 48, height: 48 }).toDataURL();
+      const img = await resolveAppIcon(target);
+      const url = img ? img.resize({ width: 48, height: 48 }).toDataURL() : null;
       if (appIconCache.size > 800) appIconCache.clear();
       appIconCache.set(target, url);
       return url;
@@ -1329,6 +1440,9 @@ function appIconPath() {
   return undefined;
 }
 
+/** Always-on-top mini player window for video/audio (one at a time). */
+let miniPlayerWin = null;
+
 function createWindow() {
   const saved = readWindowState();
   let startTheme = "dark";
@@ -1504,6 +1618,13 @@ function createWindow() {
   }
   win.on("closed", () => {
     services.win = null;
+  });
+  win.on("closed", () => {
+    try {
+      if (miniPlayerWin && !miniPlayerWin.isDestroyed()) miniPlayerWin.close();
+    } catch {
+      /* already gone */
+    }
   });
 }
 

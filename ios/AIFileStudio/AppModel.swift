@@ -124,6 +124,11 @@ final class AppModel: ObservableObject {
         return path
     }
 
+    /// Local URL for previewing a file (works for network and cloud folders too).
+    func localURL(for path: String) -> URL {
+        local.url(forPath: path)
+    }
+
     // MARK: - Backend
 
     private func requireClient() throws -> APIClient {

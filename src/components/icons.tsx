@@ -54,6 +54,7 @@ export const PATHS: Record<string, string> = {
   collapse: "M13 6l-6 6 6 6",
   grip: "M9 5v14M15 5v14",
   "arrow-right": "M5 12h14M12 5l7 7-7 7",
+  pip: "M3 5h18v14H3zM13 11h6v5h-6z",
 };
 
 export function Icon({ name, size = 16, className = "" }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {

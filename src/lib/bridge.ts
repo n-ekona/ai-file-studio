@@ -98,6 +98,11 @@ export interface StudioApi {
   pickSaveFile(title?: string, defaultPath?: string, filters?: { name: string; extensions: string[] }[]): Promise<string | null>;
   writeFile(path: string, data: string): Promise<string>;
   compressZip(paths: string[], dest?: string): Promise<string | null>;
+  /** Extract an archive beside itself. Returns the new folder path. */
+  extractArchive(path: string): Promise<{ path: string; tool?: string }>;
+  /** Open a small always-on-top video/audio player window. */
+  openMiniPlayer(path: string, kind: "video" | "audio"): Promise<boolean>;
+  closeMiniPlayer(): Promise<boolean>;
   mkdir(parent: string, name: string): Promise<string>;
   saveDropped(destDir: string, name: string, data: string): Promise<string>;
   rename(path: string, newName: string): Promise<string>;

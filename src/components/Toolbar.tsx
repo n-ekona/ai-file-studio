@@ -3,6 +3,24 @@ import { useStudio } from "../store/useStudio";
 import { Icon } from "./icons";
 import { isDesktop } from "../lib/bridge";
 
+/** Same choices as Explorer's sort list, both directions for each field. */
+const SORT_OPTIONS = [
+  { sort: "name", order: "asc", label: "名前順（昇順）" },
+  { sort: "name", order: "desc", label: "名前順（降順）" },
+  { sort: "date", order: "desc", label: "新しい順" },
+  { sort: "date", order: "asc", label: "古い順" },
+  { sort: "size", order: "desc", label: "サイズが大きい順" },
+  { sort: "size", order: "asc", label: "サイズが小さい順" },
+  { sort: "kind", order: "asc", label: "種類順（昇順）" },
+  { sort: "kind", order: "desc", label: "種類順（降順）" },
+] as const;
+
+function sortButtonLabel(sort: string, order: "asc" | "desc"): string {
+  if (sort === "date") return order === "desc" ? "新しい順" : "古い順";
+  const field = sort === "size" ? "サイズ" : sort === "kind" ? "種類" : "名前";
+  return `${field} ${order === "asc" ? "↑" : "↓"}`;
+}
+
 export function Toolbar() {
   const view = useStudio((s) => s.view);
   const historyIndex = useStudio((s) => s.historyIndex);
@@ -14,7 +32,23 @@ export function Toolbar() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [pathEditing, setPathEditing] = useState(false);
   const [pathDraft, setPathDraft] = useState("");
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!sortOpen) return;
+    const close = (e: MouseEvent) => {
+      if (sortRef.current && !sortRef.current.contains(e.target as Node)) setSortOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setSortOpen(false);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [sortOpen]);
 
   const startPathEdit = () => {
     const current = useStudio.getState().view.path;
@@ -186,6 +220,39 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-actions">
+        {view.kind !== "apps" && !view.query ? (
+          <div className="sort-wrap" ref={sortRef}>
+            <button
+              className={`btn ghost sort-btn ${sortOpen ? "active" : ""}`}
+              title="並び替え"
+              onClick={() => setSortOpen((v) => !v)}
+            >
+              <Icon name="sort" size={14} /> {sortButtonLabel(settings.sort, settings.order)}
+            </button>
+            {sortOpen ? (
+              <div className="sort-menu" role="menu">
+                {SORT_OPTIONS.map((o) => {
+                  const active = settings.sort === o.sort && settings.order === o.order;
+                  return (
+                    <button
+                      key={`${o.sort}-${o.order}`}
+                      role="menuitemradio"
+                      aria-checked={active}
+                      className={active ? "active" : ""}
+                      onClick={() => {
+                        setSortOpen(false);
+                        void useStudio.getState().setSort(o.sort, o.order);
+                      }}
+                    >
+                      <span>{o.label}</span>
+                      {active ? <Icon name="check" size={13} /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="segmented" role="group" aria-label="表示モード">
           {(
             [

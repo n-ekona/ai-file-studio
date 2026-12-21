@@ -604,6 +604,13 @@ export function SettingsModal() {
                 </select>
               </label>
               <label className="field">
+                <span>既定の並び順の向き</span>
+                <select value={settings.order} onChange={(e) => void useStudio.getState().patchSettings({ order: e.target.value as "asc" | "desc" })}>
+                  <option value="asc">昇順</option>
+                  <option value="desc">降順</option>
+                </select>
+              </label>
+              <label className="field">
                 <span>インデックス最大ファイル数</span>
                 <input
                   type="number"

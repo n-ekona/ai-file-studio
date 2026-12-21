@@ -522,6 +522,32 @@ body[data-dragging] .details-item { cursor: grabbing; }
 .details-head button { background: none; border: 0; color: inherit; text-align: left; padding: 0; font-size: inherit; }
 .details-head button:hover { color: var(--text); }
 .details-head span { font-size: inherit; }
+.details-head .sort-mark { color: var(--accent); }
+
+/* Sort list in the toolbar (field + direction, like Explorer). */
+.sort-wrap { position: relative; }
+.sort-btn { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sort-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60;
+  min-width: 190px; padding: 4px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--elev); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.sort-menu button {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: none; border: 0; color: var(--text-2);
+  padding: 7px 9px; border-radius: var(--radius-sm); text-align: left; font-size: 12px;
+  white-space: nowrap;
+}
+.sort-menu button:hover { background: var(--accent-soft); color: var(--text); }
+.sort-menu button.active { color: var(--text); }
+.sort-menu button.active .icon { color: var(--accent); }
+[data-theme="glass"] .sort-menu {
+  background-color: rgba(30, 30, 36, 0.34);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.47 * var(--glass-veil))), rgba(255, 255, 255, calc(0.04 * var(--glass-veil))));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
 
 .empty-state {
   position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -722,6 +748,37 @@ body[data-dragging] .details-item { cursor: grabbing; }
 .related-item:hover { background: var(--panel-2); color: var(--text); }
 .related-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-frame { width: 100%; height: 44vh; border: 0; background: #202124; }
+/* PDF preview on desktop: viewer on top, details below, draggable bar between them. */
+.preview-body.pdf-body { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.pdf-wrap {
+  position: relative; flex: 0 0 auto; height: 56%; min-height: 140px;
+  display: flex; flex-direction: column; background: #202124;
+}
+.pdf-wrap .pdf-frame { flex: 1; width: 100%; height: 100%; min-height: 0; }
+/* While the bar is dragged, the PDF iframe must not swallow pointer events. */
+.pdf-wrap.dragging .pdf-frame { pointer-events: none; }
+.pdf-expand {
+  position: absolute; top: 8px; right: 10px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; font-size: 11px; border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(10, 12, 16, 0.72); color: #e5e9f2;
+}
+.pdf-expand:hover { background: rgba(30, 36, 48, 0.92); }
+.v-splitter {
+  flex: 0 0 12px; cursor: row-resize; position: relative;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--line-soft);
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  touch-action: none;
+}
+.v-splitter::after {
+  content: ""; width: 44px; height: 4px; border-radius: 999px;
+  background: var(--muted); opacity: 0.6;
+}
+.v-splitter:hover, .v-splitter:active { background: var(--accent-soft); }
+.v-splitter:hover::after, .v-splitter:active::after { background: var(--accent); opacity: 1; }
+.preview-details { display: contents; }
+.pdf-body .preview-details { display: block; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 20px; }
 .pdf-fullscreen {
   position: fixed; inset: 0; z-index: 320; display: flex; flex-direction: column;
   background: rgba(5, 7, 10, 0.94);
@@ -731,6 +788,55 @@ body[data-dragging] .details-item { cursor: grabbing; }
   color: #e5e9f2; border-bottom: 1px solid rgba(255, 255, 255, 0.08); background: rgba(10, 12, 16, 0.7);
 }
 .pdf-frame.full { flex: 1; height: auto; min-height: 0; }
+
+/* ------------------------------------------------------------------ mini player (PiP) */
+html[data-mini] body { background: #0d0f13; overflow: hidden; }
+.mini-player {
+  height: 100vh; display: flex; flex-direction: column;
+  background: #0d0f13; color: #e8ebf2; overflow: hidden;
+  border: 1px solid #2a3242; border-radius: 8px;
+}
+.mini-bar {
+  display: flex; align-items: center; gap: 6px; height: 28px; flex: 0 0 auto;
+  padding: 0 4px 0 10px; background: #12151b; border-bottom: 1px solid #242a36;
+  -webkit-app-region: drag; user-select: none;
+}
+.mini-title {
+  flex: 1; min-width: 0; font-size: 11px; color: #b7c0d0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mini-close {
+  width: 22px; height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 5px; background: transparent; color: #b7c0d0; -webkit-app-region: no-drag;
+}
+.mini-close:hover { background: #d64545; color: #fff; }
+.mini-stage {
+  position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center;
+  background: #000; overflow: hidden;
+}
+.mini-stage.video { cursor: pointer; }
+.mini-stage video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+.mini-stage.audio { background: radial-gradient(260px 120px at 50% 40%, rgba(201, 139, 255, 0.16), #0d0f13 75%); }
+.mini-audio-art {
+  width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(201, 139, 255, 0.16); border: 1px solid rgba(201, 139, 255, 0.35); color: #d9b4ff;
+}
+.mini-error {
+  position: absolute; left: 8px; right: 8px; bottom: 8px;
+  padding: 5px 8px; border-radius: 6px; font-size: 10.5px;
+  background: rgba(10, 12, 16, 0.78); color: #ffb3b3; text-align: center;
+}
+.mini-controls {
+  display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  padding: 5px 8px; background: #0c0f14; border-top: 1px solid #242a36;
+}
+.mini-play {
+  width: 26px; height: 26px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid #2a3242; border-radius: 6px; background: #181c24; color: #e8ebf2;
+}
+.mini-play:hover { background: #1e2330; border-color: #3d7ce6; }
+.mini-seek { flex: 1; min-width: 30px; }
+.mini-time { font-size: 10px; color: #c3cde0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ lightbox */
 .lightbox {

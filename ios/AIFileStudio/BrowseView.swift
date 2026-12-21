@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import UIKit
 
@@ -7,6 +8,7 @@ struct BrowseView: View {
     @State private var listing: Listing?
     @State private var loading = false
     @State private var error: String?
+    @State private var preview: PreviewItem?
 
     private var current: String? { trail.last }
 
@@ -21,7 +23,14 @@ struct BrowseView: View {
                         Section {
                             ForEach(listing.entries) { entry in
                                 Button {
-                                    if entry.isDir { trail.append(entry.path) }
+                                    if entry.isDir {
+                                        trail.append(entry.path)
+                                    } else if app.isLocal {
+                                        // Tapping a file opens it in Quick Look. Works for
+                                        // iCloud and NAS (SMB) files too: the system fetches
+                                        // them through the folder's security-scoped URL.
+                                        preview = PreviewItem(url: app.localURL(for: entry.path))
+                                    }
                                 } label: {
                                     EntryRow(entry: entry)
                                 }
@@ -73,6 +82,10 @@ struct BrowseView: View {
             }
             .refreshable { await load() }
             .task(id: current) { await load() }
+            .sheet(item: $preview) { item in
+                FilePreview(url: item.url)
+                    .ignoresSafeArea()
+            }
         }
     }
 
@@ -147,6 +160,45 @@ struct EntryThumb: View {
         .task(id: path) {
             guard image == nil, let data = await app.thumbData(path: path, px: 160) else { return }
             image = UIImage(data: data)
+        }
+    }
+}
+
+struct PreviewItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+/// Full-screen Quick Look preview for one file.
+struct FilePreview: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(url: url)
+    }
+
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: QLPreviewController, context: Context) {
+        context.coordinator.url = url
+        controller.reloadData()
+    }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        var url: URL
+
+        init(url: URL) {
+            self.url = url
+        }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            url as NSURL
         }
     }
 }

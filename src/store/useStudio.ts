@@ -137,6 +137,8 @@ interface StudioState {
   reload(): Promise<void>;
   loadMore(): Promise<void>;
   sortBy(sort: string): Promise<void>;
+  setSort(sort: string, order: "asc" | "desc"): Promise<void>;
+  extractArchives(paths: string[]): Promise<void>;
   newTab(view?: ViewState): Promise<void>;
   closeTab(id: string): Promise<void>;
   switchTab(id: string): void;
@@ -868,7 +870,38 @@ export const useStudio = create<StudioState>()((set, get) => ({
 
   async sortBy(sort) {
     const { settings } = get();
-    const order = settings.sort === sort && settings.order === "asc" ? "desc" : "asc";
+    // Explorer style: a new column starts in its natural direction (newest first
+    // for dates, biggest first for sizes), and a second click flips it.
+    if (settings.sort !== sort) {
+      return get().setSort(sort, sort === "date" || sort === "size" ? "desc" : "asc");
+    }
+    return get().setSort(sort, settings.order === "asc" ? "desc" : "asc");
+  },
+
+  async extractArchives(paths) {
+    const api = get().api;
+    if (!api || !paths.length) return;
+    let ok = 0;
+    let last = "";
+    for (const path of paths) {
+      try {
+        const res = await api.extractArchive(path);
+        ok++;
+        last = res.path;
+      } catch (err) {
+        const name = path.split(/[\\/]/).pop() || path;
+        get().toast(`展開に失敗しました: ${name} — ${(err as Error).message}`, "error");
+      }
+    }
+    if (!ok) return;
+    get().toast(ok === 1 ? `展開しました: ${last.split(/[\\/]/).pop() || last}` : `${ok} 件を展開しました`, "success");
+    await get().reload();
+    if (last) void api.revealPath(last);
+  },
+
+  async setSort(sort, order) {
+    const { settings } = get();
+    if (settings.sort === sort && settings.order === order) return;
     await get().patchSettings({ sort, order });
     const { api, view } = get();
     if (!api) return;
