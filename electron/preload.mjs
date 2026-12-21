@@ -41,6 +41,7 @@ const api = {
   saveSettings: (patch) => call("app:settings", patch),
   openDataDir: () => call("app:openDataDir"),
   openLogsDir: () => call("app:openLogsDir"),
+  launchRustApp: () => call("app:launchRust"),
   lanStatus: () => call("lan:status"),
   setLan: (payload) => call("lan:set", payload),
   rotateLanToken: () => call("lan:rotateToken"),

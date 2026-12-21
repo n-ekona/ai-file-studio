@@ -64,6 +64,8 @@ export interface StudioApi {
   saveSettings(patch: Partial<BootstrapData["settings"]>): Promise<unknown>;
   openDataDir(): Promise<boolean>;
   openLogsDir(): Promise<boolean>;
+  /** Launch the bundled Rust/egui native build (trial). */
+  launchRustApp(): Promise<{ ok: boolean; path?: string; message?: string }>;
   lanStatus(): Promise<LanStatus>;
   setLan(payload: { enabled?: boolean; port?: number }): Promise<LanStatus>;
   rotateLanToken(): Promise<LanStatus>;

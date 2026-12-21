@@ -1,6 +1,6 @@
 {
   "name": "ai-file-studio",
-  "version": "0.3.35",
+  "version": "0.3.36",
   "private": true,
   "description": "AI File Studio — AI-assisted file management for creators (Windows 11)",
   "main": "electron/main.mjs",
@@ -85,6 +85,13 @@
         "to": "native",
         "filter": [
           "aifs-core.exe"
+        ]
+      },
+      {
+        "from": "rust/target/release",
+        "to": "rust",
+        "filter": [
+          "ai-file-studio.exe"
         ]
       }
     ],

@@ -1240,6 +1240,31 @@ function registerIpc() {
     shell.openPath(userPath("logs"));
     return true;
   });
+  handle("app:launchRust", async () => {
+    const candidates = app.isPackaged
+      ? [path.join(process.resourcesPath, "rust", "ai-file-studio.exe")]
+      : [path.join(__dirname, "..", "rust", "target", "release", "ai-file-studio.exe")];
+    let exe = null;
+    for (const candidate of candidates) {
+      try {
+        await fsp.access(candidate);
+        exe = candidate;
+        break;
+      } catch {
+        // try next candidate
+      }
+    }
+    if (!exe) {
+      return { ok: false, message: "Rust版が見つかりません。このバージョンには同梱されていません。" };
+    }
+    try {
+      const child = spawn(exe, [], { detached: true, stdio: "ignore", cwd: path.dirname(exe) });
+      child.unref();
+      return { ok: true, path: exe };
+    } catch (err) {
+      return { ok: false, message: `Rust版を起動できませんでした: ${err?.message || err}` };
+    }
+  });
   handle("app:defaults", async () => DEFAULT_SETTINGS);
 
   // --- LAN API (iOS app) -----------------------------------------------------

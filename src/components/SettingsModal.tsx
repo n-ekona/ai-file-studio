@@ -510,6 +510,32 @@ export function SettingsModal() {
                   GitHub: n-ekona
                 </a>
               </div>
+              <div className="setting-version">
+                <div>
+                  <span className="muted small">Rust版（試験）</span>
+                  <span className="muted tiny" style={{ display: "block" }}>
+                    Rust 製の軽量ネイティブ版を試せます。まだ一部の機能のみで、この Electron 版は閉じません。
+                  </span>
+                </div>
+                <div className="inline">
+                  <button
+                    className="btn ghost small"
+                    onClick={async () => {
+                      const api = useStudio.getState().api;
+                      if (!api) return;
+                      try {
+                        const res = await api.launchRustApp();
+                        if (res.ok) useStudio.getState().toast("Rust版を起動しました", "success");
+                        else useStudio.getState().toast(res.message || "Rust版を起動できませんでした", "error");
+                      } catch (err) {
+                        useStudio.getState().toast((err as Error).message, "error");
+                      }
+                    }}
+                  >
+                    Rust版を起動
+                  </button>
+                </div>
+              </div>
               <label className="field">
                 <span>テーマ</span>
                 <select

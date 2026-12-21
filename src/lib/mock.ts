@@ -610,6 +610,9 @@ export function createMockApi(): StudioApi {
     async openLogsDir() {
       return true;
     },
+    async launchRustApp() {
+      return { ok: false, message: "Rust版はデスクトップ版で利用できます" };
+    },
     async lanStatus() {
       return { enabled: false, running: false, port: 47831, token: "", urls: [], error: "" };
     },
