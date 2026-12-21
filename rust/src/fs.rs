@@ -223,6 +223,234 @@ pub fn sort_entries(entries: &mut [Entry], field: SortField, order: SortOrder) {
     });
 }
 
+/// Returns `dest` or, when it already exists, a sibling named "name (2)", "name (3)"…
+pub fn unique_dest(dest: &Path) -> PathBuf {
+    if !dest.exists() {
+        return dest.to_path_buf();
+    }
+    let parent = dest.parent().unwrap_or(Path::new("."));
+    let base = dest.file_name().and_then(|s| s.to_str()).unwrap_or("item");
+    let is_dir = dest.is_dir();
+    let (stem, ext) = if is_dir || dest.extension().is_none() {
+        (base.to_string(), None)
+    } else {
+        (
+            dest.file_stem().and_then(|s| s.to_str()).unwrap_or(base).to_string(),
+            dest.extension().and_then(|e| e.to_str()),
+        )
+    };
+    for n in 1..10_000u32 {
+        let name = match ext {
+            Some(e) => format!("{stem} ({n}).{e}"),
+            None => format!("{stem} ({n})"),
+        };
+        let candidate = parent.join(name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dest.to_path_buf()
+}
+
+pub fn is_archive(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+    kind_of(&ext, false) == FileKind::Archive
+}
+
+pub fn copy_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let meta = fs::symlink_metadata(src)?;
+    if meta.is_dir() {
+        fs::create_dir_all(dst)?;
+        for item in fs::read_dir(src)? {
+            let item = item?;
+            copy_recursive(&item.path(), &dst.join(item.file_name()))?;
+        }
+    } else {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(src, dst)?;
+    }
+    Ok(())
+}
+
+pub fn remove_path(path: &Path) -> std::io::Result<()> {
+    if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+pub fn move_path(src: &Path, dst: &Path) -> std::io::Result<()> {
+    match fs::rename(src, dst) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            copy_recursive(src, dst)?;
+            remove_path(src)
+        }
+    }
+}
+
+/// Copies or moves each item into `dest_dir`, giving duplicates a " (2)" name.
+pub fn transfer(paths: &[PathBuf], dest_dir: &Path, cut: bool) -> Result<usize, String> {
+    let mut done = 0;
+    for src in paths {
+        if cut && src.parent() == Some(dest_dir) {
+            done += 1;
+            continue;
+        }
+        let Some(name) = src.file_name() else { continue };
+        let dest = unique_dest(&dest_dir.join(name));
+        let result = if cut {
+            move_path(src, &dest)
+        } else {
+            copy_recursive(src, &dest)
+        };
+        result.map_err(|e| format!("{}: {e}", src.display()))?;
+        done += 1;
+    }
+    Ok(done)
+}
+
+pub fn rename_entry(path: &Path, new_name: &str) -> Result<PathBuf, String> {
+    let new_name = new_name.trim();
+    if new_name.is_empty() {
+        return Err("名前を入力してください".to_string());
+    }
+    if new_name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
+        return Err("名前に使えない文字が含まれています".to_string());
+    }
+    let parent = path.parent().ok_or_else(|| "親フォルダがありません".to_string())?;
+    let dest = parent.join(new_name);
+    if dest == path {
+        return Ok(dest);
+    }
+    if dest.exists() {
+        return Err("同じ名前の項目がすでにあります".to_string());
+    }
+    move_path(path, &dest).map_err(|e| e.to_string())?;
+    Ok(dest)
+}
+
+/// Moves the items to the Windows recycle bin.
+pub fn trash_items(paths: &[PathBuf]) -> Result<(), String> {
+    trash::delete_all(paths).map_err(|e| e.to_string())
+}
+
+/// Opens Explorer with the item selected.
+pub fn reveal(path: &Path) {
+    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+}
+
+fn powershell_quote(path: &Path) -> String {
+    path.to_string_lossy().replace('\'', "''")
+}
+
+/// Extracts an archive into a new folder beside it. Tries 7-Zip, then Windows
+/// tar, then PowerShell Expand-Archive for zip files. Returns the folder and tool name.
+pub fn extract_archive(archive: &Path) -> Result<(PathBuf, &'static str), String> {
+    use std::process::{Command, Stdio};
+    if !archive.is_file() {
+        return Err("アーカイブが見つかりません".to_string());
+    }
+    let parent = archive.parent().ok_or_else(|| "保存先フォルダがありません".to_string())?;
+    let base = archive.file_stem().and_then(|s| s.to_str()).unwrap_or("extracted");
+    let dest = unique_dest(&parent.join(base));
+    fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    let ext = archive
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+
+    let seven = Path::new("C:\\Program Files\\7-Zip\\7z.exe");
+    if seven.is_file() {
+        let ok = Command::new(seven)
+            .arg("x")
+            .arg("-y")
+            .arg(format!("-o{}", dest.display()))
+            .arg(archive)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            return Ok((dest, "7-Zip"));
+        }
+    }
+
+    let tar = Path::new("C:\\Windows\\System32\\tar.exe");
+    if tar.is_file() && !matches!(ext.as_str(), "7z" | "rar" | "lzh") {
+        let ok = Command::new(tar)
+            .arg("-xf")
+            .arg(archive)
+            .arg("-C")
+            .arg(&dest)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            return Ok((dest, "tar"));
+        }
+    }
+
+    if ext == "zip" {
+        let script = format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            powershell_quote(archive),
+            powershell_quote(&dest)
+        );
+        let ok = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            return Ok((dest, "Expand-Archive"));
+        }
+    }
+
+    let _ = fs::remove_dir_all(&dest);
+    Err("7-Zip・tar・Expand-Archive のどれでも展開できませんでした".to_string())
+}
+
+/// Reads the start of a text file for the preview panel. Binary files are rejected.
+pub fn read_text_preview(path: &Path, max_bytes: usize) -> Result<(String, bool), String> {
+    use std::io::Read;
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    let len = meta.len() as usize;
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; len.min(max_bytes).max(1)];
+    let mut read = 0usize;
+    loop {
+        match file.read(&mut buf[read..]) {
+            Ok(0) => break,
+            Ok(n) => {
+                read += n;
+                if read == buf.len() {
+                    break;
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    buf.truncate(read);
+    if buf.iter().take(4096).any(|&b| b == 0) {
+        return Err("テキストではないファイルです".to_string());
+    }
+    Ok((String::from_utf8_lossy(&buf).into_owned(), len > read))
+}
+
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
@@ -339,5 +567,87 @@ mod tests {
         assert_eq!(items[0].name, "c.txt");
         sort_entries(&mut items, SortField::Size, SortOrder::Asc);
         assert_eq!(items[0].name, "a.txt");
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("afs-rs-test-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn unique_dest_adds_number() {
+        let dir = temp_dir("unique");
+        fs::write(dir.join("a.txt"), "1").unwrap();
+        assert_eq!(unique_dest(&dir.join("a.txt")).file_name().unwrap().to_string_lossy(), "a (1).txt");
+        let folder = dir.join("folder");
+        fs::create_dir(&folder).unwrap();
+        assert_eq!(unique_dest(&folder).file_name().unwrap().to_string_lossy(), "folder (1)");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_copy_and_cut() {
+        let dir = temp_dir("transfer");
+        let src = dir.join("src");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("a.txt"), "A").unwrap();
+        fs::write(src.join("sub").join("b.txt"), "B").unwrap();
+        let dst = dir.join("dst");
+        fs::create_dir(&dst).unwrap();
+        transfer(&[src.clone()], &dst, false).unwrap();
+        assert!(dst.join("src").join("sub").join("b.txt").is_file());
+        assert!(src.join("a.txt").is_file(), "copy must keep the source");
+        transfer(&[src.clone()], &dst, true).unwrap();
+        assert!(dst.join("src (1)").join("a.txt").is_file());
+        assert!(!src.exists(), "cut must remove the source");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_and_text_preview() {
+        let dir = temp_dir("rename");
+        let old = dir.join("old.txt");
+        fs::write(&old, "hello").unwrap();
+        let new = rename_entry(&old, "new.txt").unwrap();
+        assert_eq!(new.file_name().unwrap().to_string_lossy(), "new.txt");
+        assert!(!old.exists());
+        assert!(rename_entry(&new, "bad/name").is_err());
+        let (text, truncated) = read_text_preview(&new, 100).unwrap();
+        assert_eq!(text, "hello");
+        assert!(!truncated);
+        let binary = dir.join("bin.dat");
+        fs::write(&binary, [0u8, 1, 2, 3]).unwrap();
+        assert!(read_text_preview(&binary, 100).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_zip_via_tools() {
+        let dir = temp_dir("extract");
+        let src = dir.join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("a.txt"), "7z ok").unwrap();
+        let archive = dir.join("sample.zip");
+        let script = format!(
+            "Compress-Archive -Path '{}' -DestinationPath '{}' -Force",
+            src.join("*").display().to_string().replace('\'', "''"),
+            archive.display().to_string().replace('\'', "''")
+        );
+        let made = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !made || !archive.is_file() {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let (dest, tool) = extract_archive(&archive).unwrap();
+        assert_eq!(dest.file_name().unwrap().to_string_lossy(), "sample");
+        assert_eq!(fs::read_to_string(dest.join("a.txt")).unwrap(), "7z ok");
+        assert!(["7-Zip", "tar", "Expand-Archive"].contains(&tool));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
