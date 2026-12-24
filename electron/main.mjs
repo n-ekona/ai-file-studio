@@ -1451,7 +1451,11 @@ function saveWindowState(win) {
 
 // Read the Windows wallpaper display style (HKCU\Control Panel\Desktop):
 // 10 = fill, 22 = span across all monitors, 6 = fit, 2 = stretch, 0 = center/tile.
+// "reg query" is a synchronous child process, so cache the result for a few seconds.
+// Running it per window move made dragging the glass window stutter.
+let wallpaperStyleCache = { at: 0, value: { style: 10, tile: false } };
 function readWallpaperStyle() {
+  if (Date.now() - wallpaperStyleCache.at < 10000) return wallpaperStyleCache.value;
   try {
     const out = execFileSync("reg", ["query", "HKCU\\Control Panel\\Desktop"], {
       windowsHide: true,
@@ -1459,9 +1463,11 @@ function readWallpaperStyle() {
     });
     const style = /WallpaperStyle\s+REG_SZ\s+(\d+)/.exec(out);
     const tile = /TileWallpaper\s+REG_SZ\s+(\d+)/.exec(out);
-    return { style: style ? Number(style[1]) : 10, tile: tile ? tile[1] === "1" : false };
+    const value = { style: style ? Number(style[1]) : 10, tile: tile ? tile[1] === "1" : false };
+    wallpaperStyleCache = { at: Date.now(), value };
+    return value;
   } catch {
-    return { style: 10, tile: false };
+    return wallpaperStyleCache.value;
   }
 }
 
@@ -1639,12 +1645,23 @@ function createWindow() {
       posTimer = null;
       if (win.isDestroyed()) return;
       try {
-        const g = glassGeometry(win);
-        if (g) send("window:pos", g);
+        // Only the window's own physical position is needed to slide the backdrop.
+        // The full glassGeometry() also runs "reg query" synchronously for the
+        // wallpaper style, which stalled the main process during a window drag.
+        const cb = win.getContentBounds();
+        const d = screen.getDisplayMatching(cb);
+        let p;
+        try {
+          p = screen.dipToScreenRect(win, cb);
+        } catch {
+          const s = d.scaleFactor || 1;
+          p = { x: Math.round(cb.x * s), y: Math.round(cb.y * s) };
+        }
+        send("window:pos", { wx: p.x, wy: p.y });
       } catch {
         /* best-effort */
       }
-    }, 16);
+    }, 8);
   };
   win.on("move", sendWindowPos);
   win.on("resize", sendWindowPos);

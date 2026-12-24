@@ -1248,22 +1248,42 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
    below mirror the Windows 11 dark acrylic recipe (fixed blur, luminosity blend that
    removes almost all colour, and a 15% #2C2C2C tint), because the sliders cannot
    change the real acrylic either. The sliders drive the panel frost and veil, which
-   both states share. */
-[data-theme="glass"] body::before {
-  content: "";
+   both states share. The nodes are created by the glass effect in App.tsx. */
+[data-theme="glass"] .glass-backdrop {
   position: fixed;
   /* The overhang hides the soft edge a blurred layer leaves at the window border. */
   inset: -60px;
   z-index: 0;
   pointer-events: none;
+  overflow: hidden;
+  isolation: isolate;
   background-color: #101620;
-  background-image:
-    linear-gradient(rgba(44, 44, 44, 0.15), rgba(44, 44, 44, 0.15)),
-    var(--glass-shot, radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%));
+  background-image: radial-gradient(120% 90% at 20% 0%, #26364d, #0f141c 72%);
+}
+/* The capture is sized to the display and moved with translate3d only. A blurred
+   layer that is moved by transform stays on the compositor: no repaint, no re-blur,
+   so dragging the window is smooth (changing background-position re-blurred every frame). */
+[data-theme="glass"] .glass-shot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
   background-repeat: no-repeat;
-  background-size: 100% 100%, var(--glass-shot-w, calc(100vw + 120px)) var(--glass-shot-h, calc(100vh + 120px));
-  background-position: 0 0, var(--glass-shot-x, 60px) var(--glass-shot-y, 60px);
+  background-size: 100% 100%;
   filter: blur(30px) grayscale(0.96);
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+  pointer-events: none;
+}
+/* Dark tint over the capture, matching the focused acrylic tint. */
+[data-theme="glass"] .glass-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgba(44, 44, 44, 0.15);
+  pointer-events: none;
 }
 /* The backdrop above stays visible in both focus states. Windows drops acrylic on
    fullscreen/maximize transitions, and hiding the capture then left the window

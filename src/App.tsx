@@ -66,16 +66,37 @@ export default function App() {
     let shotGeom: { dx: number; dy: number; dw: number; dh: number; scale: number } | null = null;
     let timer: number | null = null;
     let refreshTimer: number | null = null;
+    let moveTimer: number | null = null;
+    let moving = false;
+    let pendingPos: { wx: number; wy: number } | null = null;
+    let posRaf = 0;
     const root = document.documentElement;
     const setFocus = (focused: boolean) => root.setAttribute("data-win-focus", focused ? "true" : "false");
     setFocus(document.hasFocus());
+    // The blurred backdrop gets its own GPU layer. Sliding the window only changes
+    // this layer's transform, so the page is not repainted or re-blurred while dragging.
+    // (Setting CSS variables on :root per move recalculated the whole page style.)
+    const backdrop = document.createElement("div");
+    backdrop.className = "glass-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+    const shotEl = document.createElement("div");
+    shotEl.className = "glass-shot";
+    backdrop.appendChild(shotEl);
+    document.body.appendChild(backdrop);
+    const applyPos = () => {
+      posRaf = 0;
+      if (!shotGeom || !pendingPos) return;
+      const scale = shotGeom.scale || 1;
+      const x = 60 + (shotGeom.dx - pendingPos.wx) / scale;
+      const y = 60 + (shotGeom.dy - pendingPos.wy) / scale;
+      shotEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      pendingPos = null;
+    };
     const placeShot = (g: { wx: number; wy: number }) => {
       if (!shotGeom) return;
-      const scale = shotGeom.scale || 1;
-      root.style.setProperty("--glass-shot-w", `${shotGeom.dw / scale}px`);
-      root.style.setProperty("--glass-shot-h", `${shotGeom.dh / scale}px`);
-      root.style.setProperty("--glass-shot-x", `${60 + (shotGeom.dx - g.wx) / scale}px`);
-      root.style.setProperty("--glass-shot-y", `${60 + (shotGeom.dy - g.wy) / scale}px`);
+      pendingPos = g;
+      // Several move events can arrive per display frame: apply only the latest one.
+      if (!posRaf) posRaf = requestAnimationFrame(applyPos);
     };
     const captureBackdrop = async () => {
       try {
@@ -105,8 +126,12 @@ export default function App() {
         const prev = objectUrl;
         objectUrl = next;
         shotGeom = { dx: shot.dx, dy: shot.dy, dw: shot.dw, dh: shot.dh, scale: shot.scale || 1 };
-        root.style.setProperty("--glass-shot", `url("${next}")`);
-        placeShot(shot);
+        const scale = shotGeom.scale || 1;
+        shotEl.style.width = `${shotGeom.dw / scale}px`;
+        shotEl.style.height = `${shotGeom.dh / scale}px`;
+        shotEl.style.backgroundImage = `url("${next}")`;
+        // The capture was taken at this window position, so start from there.
+        placeShot({ wx: shot.wx, wy: shot.wy });
         // Revoke the previous blob only after the new image is in place, to avoid a flash.
         if (prev) window.setTimeout(() => URL.revokeObjectURL(prev), 500);
       } catch {
@@ -122,8 +147,8 @@ export default function App() {
       refreshTimer = window.setTimeout(() => {
         refreshTimer = null;
         if (!alive) return;
-        if (document.hidden) {
-          scheduleRefresh(2000);
+        if (document.hidden || moving) {
+          scheduleRefresh(300);
           return;
         }
         void captureBackdrop().then(() => {
@@ -141,17 +166,18 @@ export default function App() {
     };
     document.addEventListener("visibilitychange", onVisible);
     // Moving or resizing the window changes which slice of the screen is behind it.
-    let moveTimer: number | null = null;
+    // The capture slides with the window (transform only) and is retaken once the
+    // window stops moving; a screen capture in the middle of a drag made it stutter.
     const offPos = api.onWindowPos?.((g) => {
       if (!alive || !g) return;
-      // Move the existing capture with the window right away, so the glass follows
-      // the desktop while the window is dragged (no jump at the end of the drag).
       placeShot(g);
+      moving = true;
       if (moveTimer !== null) window.clearTimeout(moveTimer);
       moveTimer = window.setTimeout(() => {
         moveTimer = null;
+        moving = false;
         if (alive) void captureBackdrop();
-      }, 200);
+      }, 300);
     });
     const onFocus = () => {
       if (!alive) return;
@@ -177,9 +203,8 @@ export default function App() {
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisible);
       root.removeAttribute("data-win-focus");
-      for (const n of ["--glass-shot", "--glass-shot-w", "--glass-shot-h", "--glass-shot-x", "--glass-shot-y"]) {
-        root.style.removeProperty(n);
-      }
+      backdrop.remove();
+      if (posRaf) cancelAnimationFrame(posRaf);
       if (offPos) offPos();
       if (moveTimer !== null) window.clearTimeout(moveTimer);
       if (timer !== null) window.clearTimeout(timer);
