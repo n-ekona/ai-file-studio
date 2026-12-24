@@ -82,6 +82,39 @@ struct APIClient {
         ])
     }
 
+    /// Download the real file from the PC so Quick Look can open it.
+    func downloadFile(path: String, to destination: URL) async throws {
+        let url = try makeURL("/api/file", query: [URLQueryItem(name: "path", value: path)])
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 300
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        do {
+            let (tempURL, response) = try await URLSession.shared.download(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw APIError.server("応答を解釈できませんでした")
+            }
+            if http.statusCode == 401 { throw APIError.unauthorized }
+            if !(200..<300).contains(http.statusCode) {
+                if let data = try? Data(contentsOf: tempURL),
+                   let body = try? JSONDecoder().decode(ErrorBody.self, from: data) {
+                    throw APIError.server(body.error)
+                }
+                throw APIError.server("HTTP \(http.statusCode)")
+            }
+            let fm = FileManager.default
+            try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: destination.path) {
+                try fm.removeItem(at: destination)
+            }
+            try fm.copyItem(at: tempURL, to: destination)
+            try? fm.removeItem(at: tempURL)
+        } catch let error as APIError {
+            throw error
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+    }
+
     func thumbData(path: String, px: Int = 200) async -> Data? {
         guard let url = thumbURL(path: path, px: px) else { return nil }
         var request = URLRequest(url: url)

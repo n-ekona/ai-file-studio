@@ -121,6 +121,8 @@ interface StudioState {
   setAppsSort(sort: "name" | "date" | "dir"): void;
   launchApp(path: string): Promise<void>;
   addAppsFromFolders(paths: string[]): Promise<void>;
+  addApps(paths: string[]): Promise<void>;
+  createShortcuts(paths: string[]): Promise<void>;
   removeApp(path: string): Promise<void>;
   moveAppToFolder(path: string, folderId: string | null): Promise<void>;
   removeApps(paths: string[]): Promise<void>;
@@ -681,6 +683,43 @@ export const useStudio = create<StudioState>()((set, get) => ({
       );
     } catch (err) {
       set({ appsLoading: false });
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async addApps(paths) {
+    const api = get().api;
+    if (!api || !paths?.length) return;
+    try {
+      const res = await api.addApps(paths);
+      if (res.apps.length) {
+        await get().loadApps(false);
+        get().toast(`${res.apps.length}件のアプリを一覧に追加しました`, "success");
+      } else {
+        get().toast("追加できるアプリがありませんでした（すでに一覧にあります）", "info");
+      }
+    } catch (err) {
+      get().toast((err as Error).message, "error");
+    }
+  },
+
+  async createShortcuts(paths) {
+    const api = get().api;
+    if (!api || !paths?.length) return;
+    try {
+      const results = await api.createShortcut(paths);
+      const ok = results.filter((r) => r.ok).length;
+      const failed = results.filter((r) => !r.ok);
+      if (ok) {
+        get().toast(
+          failed.length ? `${ok}件のショートカットを作成しました（${failed.length}件失敗）` : `${ok}件のショートカットを作成しました`,
+          failed.length ? "info" : "success",
+        );
+        void get().reload();
+      } else {
+        get().toast(failed[0]?.error || "ショートカットを作成できませんでした", "error");
+      }
+    } catch (err) {
       get().toast((err as Error).message, "error");
     }
   },

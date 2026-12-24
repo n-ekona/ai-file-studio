@@ -6,6 +6,8 @@ struct AISearchView: View {
     @State private var result: SearchResponse?
     @State private var busy = false
     @State private var error: String?
+    @State private var preview: PreviewItem?
+    @State private var openingPath: String?
 
     var body: some View {
         NavigationStack {
@@ -40,7 +42,20 @@ struct AISearchView: View {
                         if result.results.isEmpty {
                             Text("該当するファイルはありませんでした").foregroundStyle(.secondary)
                         } else {
-                            ForEach(result.results) { EntryRow(entry: $0) }
+                            ForEach(result.results) { entry in
+                                Button {
+                                    openFile(entry)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        EntryRow(entry: entry)
+                                        if openingPath == entry.path {
+                                            Spacer()
+                                            ProgressView()
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                     Section {
@@ -49,6 +64,23 @@ struct AISearchView: View {
                 }
             }
             .navigationTitle("AI検索")
+            .sheet(item: $preview) { item in
+                FilePreview(url: item.url)
+                    .ignoresSafeArea()
+            }
+        }
+    }
+
+    private func openFile(_ entry: Entry) {
+        Task { @MainActor in
+            openingPath = entry.path
+            defer { openingPath = nil }
+            do {
+                let url = try await app.prepareFile(path: entry.path, force: true)
+                preview = PreviewItem(url: url)
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 

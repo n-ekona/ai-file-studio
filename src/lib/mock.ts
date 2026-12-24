@@ -385,6 +385,12 @@ export function createMockApi(): StudioApi {
     async removeApp(_path) {
       return false;
     },
+    async addApps(_paths) {
+      return { apps: [], total: 0 };
+    },
+    async createShortcut(_paths) {
+      throw new Error("ショートカットの作成はデスクトップ版でのみ利用できます。");
+    },
     async saveAppFolders(folders) {
       return folders;
     },

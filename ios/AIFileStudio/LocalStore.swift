@@ -224,9 +224,14 @@ final class LocalStore {
     // MARK: - Thumbnails
 
     func thumbData(path: String, px: Int) async -> Data? {
-        let itemURL = url(forPath: path)
+        await Self.thumbnailData(for: url(forPath: path), px: px)
+    }
+
+    /// Thumbnail for any file URL (local file, or a file downloaded from the PC).
+    /// `.all` lets Quick Look use its PDF/video generators instead of only photos.
+    static func thumbnailData(for itemURL: URL, px: Int) async -> Data? {
         let size = CGSize(width: CGFloat(px), height: CGFloat(px))
-        let request = QLThumbnailGenerator.Request(fileAt: itemURL, size: size, scale: 1, representationTypes: .thumbnail)
+        let request = QLThumbnailGenerator.Request(fileAt: itemURL, size: size, scale: 1, representationTypes: .all)
         guard let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return nil }
         return representation.uiImage.jpegData(compressionQuality: 0.7)
     }

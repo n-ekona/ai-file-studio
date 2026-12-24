@@ -13,7 +13,7 @@ import os from "node:os";
 
 import { StudioDb } from "./services/db.mjs";
 import * as fsSvc from "./services/fs-service.mjs";
-import { listApps, removeApp, saveAppFolders, scanAppFolder } from "./services/apps-service.mjs";
+import { addApps, listApps, removeApp, saveAppFolders, scanAppFolder } from "./services/apps-service.mjs";
 import { createAppIconResolver } from "./services/app-icons.mjs";
 import { mimeOf } from "./services/kinds.mjs";
 import { findFfmpeg, clipVideoToFile, clipAudioToFile, compressVideoToFile } from "./services/media-tools.mjs";
@@ -259,6 +259,89 @@ function toolRunner(extraRoots = [], { allowWrite = false } = {}) {
 }
 
 /** Wrap every handler so a thrown error reaches the renderer as a friendly message. */
+// Windows .lnk creation for files and folders: "<name> - ショートカット.lnk" beside
+// the target (the same place Explorer puts it). WScript.Shell is driven through
+// PowerShell so non-ASCII paths and names survive intact.
+const SHORTCUT_PS = `
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'
+$jobs = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:AIFS_SHORTCUT_JOBS)) | ConvertFrom-Json
+$shell = New-Object -ComObject WScript.Shell
+$out = @()
+foreach ($j in $jobs) {
+  try {
+    $sc = $shell.CreateShortcut([string]$j.lnk)
+    $sc.TargetPath = [string]$j.target
+    if ($j.isDir) { $sc.WorkingDirectory = [string]$j.target } else { $sc.WorkingDirectory = Split-Path -Parent ([string]$j.target) }
+    $sc.Save()
+    $out += @{ ok = $true; error = $null }
+  } catch {
+    $out += @{ ok = $false; error = $_.Exception.Message }
+  }
+}
+if ($out.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject @($out) -Compress }
+`;
+
+function createShortcuts(paths) {
+  const jobs = [];
+  const taken = new Set();
+  for (const raw of Array.isArray(paths) ? paths : []) {
+    const target = String(raw || "");
+    if (!target) continue;
+    let st;
+    try {
+      st = fs.statSync(target);
+    } catch {
+      jobs.push({ target, error: "ファイルが見つかりません" });
+      continue;
+    }
+    const isDir = st.isDirectory();
+    const dir = path.dirname(target);
+    const stem = isDir ? path.basename(target) : path.basename(target, path.extname(target));
+    const base = `${stem} - ショートカット`;
+    let lnk = path.join(dir, `${base}.lnk`);
+    let i = 2;
+    while (taken.has(lnk.toLowerCase()) || fs.existsSync(lnk)) {
+      lnk = path.join(dir, `${base} (${i}).lnk`);
+      i++;
+    }
+    taken.add(lnk.toLowerCase());
+    jobs.push({ target, lnk, isDir });
+  }
+  const valid = jobs.filter((j) => j.lnk);
+  if (!valid.length) {
+    return Promise.resolve(jobs.map((j) => ({ ok: false, path: "", target: j.target, error: j.error || "ショートカットを作成できませんでした" })));
+  }
+  return new Promise((resolve) => {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_PS],
+      {
+        windowsHide: true,
+        env: { ...process.env, AIFS_SHORTCUT_JOBS: Buffer.from(JSON.stringify(valid), "utf8").toString("base64") },
+      },
+      (err, stdout) => {
+        let ps = [];
+        try {
+          const parsed = JSON.parse(String(stdout || "").trim());
+          ps = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+        } catch {
+          /* output missing or not JSON: treated as failure below */
+        }
+        const fallback = err ? String(err.message || err) : "ショートカットを作成できませんでした";
+        const out = jobs.map((j) => {
+          if (!j.lnk) return { ok: false, path: "", target: j.target, error: j.error };
+          const r = ps[valid.indexOf(j)];
+          return r?.ok
+            ? { ok: true, path: j.lnk, target: j.target }
+            : { ok: false, path: j.lnk, target: j.target, error: r?.error || fallback };
+        });
+        resolve(out);
+      },
+    );
+  });
+}
+
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_event, ...args) => {
     try {
@@ -423,7 +506,9 @@ function registerIpc() {
 
   handle("app:settings", async (patch) => {
     const next = writeSettings(services.db, patch);
-    if (patch && patch.theme) applyWindowTheme(services.win, patch.theme);
+    // Switching to glass is an explicit user action: always re-apply the acrylic,
+    // even if the cached theme already says glass (Windows may have dropped it).
+    if (patch && patch.theme) applyWindowTheme(services.win, patch.theme, { force: patch.theme === "glass" });
     return next;
   });
 
@@ -740,6 +825,7 @@ function registerIpc() {
     shell.showItemInFolder(args.path);
     return true;
   });
+  handle("fs:createShortcut", async (args) => createShortcuts(args?.paths));
   // Native Windows drag: give other apps (Explorer, editors...) the real file paths.
   ipcMain.on("fs:startDrag", (event, args) => {
     try {
@@ -782,6 +868,11 @@ function registerIpc() {
     scanAppFolder({ folderPath: args?.path, cacheDir: app.getPath("userData") }),
   );
   handle("apps:remove", async (args) => removeApp({ filePath: args?.path, cacheDir: app.getPath("userData") }));
+  handle("apps:add", async (args) => {
+    const res = await addApps({ paths: args?.paths, cacheDir: app.getPath("userData") });
+    for (const a of res.apps) appIconCache.delete(a.path);
+    return res;
+  });
   handle("apps:saveFolders", async (args) =>
     saveAppFolders({ folders: args?.folders, cacheDir: app.getPath("userData") }),
   );
@@ -1611,7 +1702,13 @@ function createWindow() {
   }
   // Windows turns acrylic off while the window is inactive; the page paints the
   // wallpaper instead then. Restore acrylic as soon as the window regains focus.
+  // Only re-apply after an actual blur, so focus events that fire without the
+  // window having lost acrylic (which made the glass blink) are ignored.
+  let glassWasInactive = !win.isFocused();
+  win.on("blur", () => { glassWasInactive = true; });
   win.on("focus", () => {
+    if (!glassWasInactive) return;
+    glassWasInactive = false;
     let current = "dark";
     try {
       current = readSettings(services.db).theme || "dark";
@@ -1619,6 +1716,22 @@ function createWindow() {
       /* ignore */
     }
     if (current === "glass") applyWindowTheme(win, current, { force: true });
+  });
+  // Windows can drop acrylic without a state event (virtual desktop switch, DWM
+  // reset, battery saver toggle). Re-apply once after the window has been visible
+  // for a moment if the glass is still on; the page keeps its own capture, so a
+  // missed re-apply no longer leaves the window without a backdrop.
+  win.once("show", () => {
+    setTimeout(() => {
+      if (win.isDestroyed()) return;
+      let current = "dark";
+      try {
+        current = readSettings(services.db).theme || "dark";
+      } catch {
+        /* ignore */
+      }
+      if (current === "glass" && win.isFocused()) applyWindowTheme(win, current, { force: true });
+    }, 500);
   });
   win.on("closed", () => {
     if (backdropTimer) clearTimeout(backdropTimer);

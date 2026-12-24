@@ -5,6 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import crypto from "node:crypto";
 import { assertAllowed } from "./operations.mjs";
+import { mimeOf } from "./kinds.mjs";
 
 const MAX_BODY = 2 * 1024 * 1024;
 
@@ -106,6 +107,23 @@ export function createLanApiServer({
       const limit = Math.min(1000, Math.max(1, Number(query.get("limit")) || 200));
       const listing = await listFolder(target, { offset, limit, sort: "name", order: "asc" });
       sendJson(res, 200, listing);
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/file") {
+      const target = guard(query.get("path") || "");
+      const stat = await fs.promises.stat(target);
+      if (!stat.isFile()) {
+        sendJson(res, 404, { error: "ファイルが見つかりません" });
+        return;
+      }
+      res.writeHead(200, {
+        "Content-Type": mimeOf(target),
+        "Content-Length": stat.size,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store",
+      });
+      fs.createReadStream(target).pipe(res);
       return;
     }
 

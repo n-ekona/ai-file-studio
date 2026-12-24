@@ -88,6 +88,7 @@ export interface StudioApi {
   appIcon(path: string): Promise<string | null>;
   scanAppFolder(path: string): Promise<{ apps: AppEntry[]; total: number }>;
   removeApp(path: string): Promise<boolean>;
+  addApps(paths: string[]): Promise<{ apps: AppEntry[]; total: number }>;
   saveAppFolders(folders: AppFolder[]): Promise<AppFolder[]>;
   drives(): Promise<string[]>;
   diskUsage(path: string): Promise<DiskUsage | null>;
@@ -112,6 +113,7 @@ export interface StudioApi {
   trash(paths: string[]): Promise<{ ok: boolean; path: string; error?: string }[]>;
   deletePaths(paths: string[]): Promise<{ ok: boolean; path: string; error?: string }[]>;
   openPath(path: string): Promise<boolean>;
+  createShortcut(paths: string[]): Promise<{ ok: boolean; path: string; target: string; error?: string }[]>;
   revealPath(path: string): Promise<boolean>;
   readText(path: string): Promise<{ text: string; truncated: boolean; size: number }>;
   copyText(text: string): Promise<boolean>;

@@ -129,6 +129,43 @@ final class AppModel: ObservableObject {
         local.url(forPath: path)
     }
 
+    // MARK: - Remote file preview
+
+    private var remoteCacheDir: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("RemotePreview", isDirectory: true)
+    }
+
+    /// Stable short name for the cache folder (Swift's hashValue changes per launch).
+    private func remoteKey(_ path: String) -> String {
+        var hash: UInt64 = 1469598103934665603
+        for byte in path.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1099511628211
+        }
+        return String(hash, radix: 16)
+    }
+
+    private func remoteCacheURL(for path: String) -> URL {
+        let parts = path.split(whereSeparator: { $0 == "\\" || $0 == "/" })
+        let name = parts.last.map(String.init) ?? "file"
+        return remoteCacheDir.appendingPathComponent(remoteKey(path), isDirectory: true).appendingPathComponent(name)
+    }
+
+    /// A local URL Quick Look can open. In PC mode the file is downloaded first.
+    /// `force` always fetches the latest copy (used when the user taps a file).
+    func prepareFile(path: String, force: Bool = false) async throws -> URL {
+        if mode == .local {
+            return local.url(forPath: path)
+        }
+        let destination = remoteCacheURL(for: path)
+        if !force, FileManager.default.fileExists(atPath: destination.path) {
+            return destination
+        }
+        try await requireClient().downloadFile(path: path, to: destination)
+        return destination
+    }
+
     // MARK: - Backend
 
     private func requireClient() throws -> APIClient {
@@ -149,6 +186,13 @@ final class AppModel: ObservableObject {
     func thumbData(path: String, px: Int = 160) async -> Data? {
         if mode == .local {
             return await local.thumbData(path: path, px: px)
+        }
+        // Windows does not always have a PDF thumbnail provider, so draw the
+        // first page on the iPhone from the downloaded file instead.
+        if path.lowercased().hasSuffix(".pdf"),
+           let url = try? await prepareFile(path: path),
+           let data = await LocalStore.thumbnailData(for: url, px: px) {
+            return data
         }
         return await client?.thumbData(path: path, px: px)
     }

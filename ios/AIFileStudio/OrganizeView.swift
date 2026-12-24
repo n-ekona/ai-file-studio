@@ -278,7 +278,22 @@ struct FolderPickerView: View {
                 } else {
                     ForEach(app.roots, id: \.self) { root in
                         Button { trail.append(root) } label: {
-                            Label(app.rootLabel(root), systemImage: "folder")
+                            if app.isLocal {
+                                Label(app.rootLabel(root), systemImage: "folder")
+                            } else {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "folder")
+                                        .foregroundStyle(.blue)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(shortName(root))
+                                        Text(root)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
                     }

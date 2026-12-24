@@ -9,8 +9,11 @@ struct BrowseView: View {
     @State private var loading = false
     @State private var error: String?
     @State private var preview: PreviewItem?
+    @State private var openingPath: String?
 
     private var current: String? { trail.last }
+    private var workspaceRoots: Set<String> { Set(app.workspaces.flatMap { $0.roots }) }
+    private var looseRoots: [String] { app.roots.filter { !workspaceRoots.contains($0) } }
 
     var body: some View {
         NavigationStack {
@@ -25,14 +28,20 @@ struct BrowseView: View {
                                 Button {
                                     if entry.isDir {
                                         trail.append(entry.path)
-                                    } else if app.isLocal {
-                                        // Tapping a file opens it in Quick Look. Works for
-                                        // iCloud and NAS (SMB) files too: the system fetches
-                                        // them through the folder's security-scoped URL.
-                                        preview = PreviewItem(url: app.localURL(for: entry.path))
+                                    } else {
+                                        // Tapping a file opens it in Quick Look. Local files
+                                        // use the folder's security-scoped URL; PC files are
+                                        // downloaded first, then opened.
+                                        openFile(entry)
                                     }
                                 } label: {
-                                    EntryRow(entry: entry)
+                                    HStack(spacing: 8) {
+                                        EntryRow(entry: entry)
+                                        if openingPath == entry.path {
+                                            Spacer()
+                                            ProgressView()
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -43,30 +52,37 @@ struct BrowseView: View {
                         HStack { Spacer(); ProgressView(); Spacer() }
                     }
                 } else {
-                    Section(app.isLocal ? "フォルダ" : "操作を許可するフォルダ") {
-                        ForEach(app.roots, id: \.self) { root in
-                            Button { trail.append(root) } label: {
-                                Label(app.rootLabel(root), systemImage: "folder")
+                    if app.isLocal {
+                        Section("フォルダ") {
+                            ForEach(app.roots, id: \.self) { root in
+                                Button { trail.append(root) } label: {
+                                    Label(app.rootLabel(root), systemImage: "folder")
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
-                    }
-                    if !app.workspaces.isEmpty {
-                        Section("ワークスペース") {
-                            ForEach(app.workspaces) { workspace in
-                                ForEach(workspace.roots, id: \.self) { root in
-                                    Button { trail.append(root) } label: {
-                                        Label("\(workspace.icon ?? "📁") \(workspace.name)", systemImage: "square.stack")
-                                    }
-                                    .buttonStyle(.plain)
+                    } else {
+                        if !looseRoots.isEmpty {
+                            Section("操作を許可するフォルダ") {
+                                ForEach(looseRoots, id: \.self) { root in
+                                    remoteRootButton(root)
                                 }
                             }
                         }
-                    }
-                    if app.roots.isEmpty && !app.isLocal {
-                        Text("PC側の 設定 →「操作を許可するフォルダ」にフォルダを登録してください。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        ForEach(app.workspaces) { workspace in
+                            Section {
+                                ForEach(workspace.roots, id: \.self) { root in
+                                    remoteRootButton(root)
+                                }
+                            } header: {
+                                Label("\(workspace.icon ?? "📁") \(workspace.name)", systemImage: "square.stack")
+                            }
+                        }
+                        if app.roots.isEmpty && app.workspaces.isEmpty {
+                            Text("PC側の 設定 →「操作を許可するフォルダ」にフォルダを登録してください。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -92,6 +108,37 @@ struct BrowseView: View {
     private func shortName(_ path: String) -> String {
         let parts = path.split(whereSeparator: { $0 == "\\" || $0 == "/" })
         return parts.last.map(String.init) ?? path
+    }
+
+    private func remoteRootButton(_ root: String) -> some View {
+        Button { trail.append(root) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "folder")
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(shortName(root))
+                    Text(root)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func openFile(_ entry: Entry) {
+        Task { @MainActor in
+            openingPath = entry.path
+            defer { openingPath = nil }
+            do {
+                let url = try await app.prepareFile(path: entry.path, force: true)
+                preview = PreviewItem(url: url)
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     private func load() async {

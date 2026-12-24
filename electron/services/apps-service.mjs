@@ -258,6 +258,38 @@ function wordless(full) {
   return !/[\p{L}\p{N}]/u.test(path.basename(full, path.extname(full)));
 }
 
+/**
+ * Add single programs (.exe) or shortcuts (.lnk) straight to the app list, without
+ * scanning their folder. Used by "アプリ一覧に追加" in the file context menu.
+ */
+export async function addApps({ paths, cacheDir } = {}) {
+  const list = (Array.isArray(paths) ? paths : []).map(String).filter(Boolean);
+  const store = await readStore(cacheDir);
+  const hidden = new Set(store.hidden.map(lower));
+  const known = new Set(store.manual.map((a) => lower(a?.path)));
+  const added = [];
+  for (const full of list) {
+    const ext = path.extname(full).toLowerCase();
+    if (ext !== ".exe" && ext !== ".lnk") continue;
+    const st = await fsp.stat(full).catch(() => null);
+    if (!st || st.isDirectory()) continue;
+    const key = lower(full);
+    hidden.delete(key);
+    if (known.has(key)) continue;
+    known.add(key);
+    try {
+      const entry = await entryFor(full, { manual: true });
+      store.manual.push(entry);
+      added.push(entry);
+    } catch {
+      /* file moved away */
+    }
+  }
+  store.hidden = [...hidden];
+  await writeStore(cacheDir, store);
+  return { apps: added, total: list.length };
+}
+
 /** Drop an app from the list for good, and out of any folder that held it. */
 export async function removeApp({ filePath, cacheDir }) {
   const target = lower(filePath);

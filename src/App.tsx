@@ -59,54 +59,104 @@ export default function App() {
     if (!api) return;
     let alive = true;
     let objectUrl: string | null = null;
+    let lastShot: string | null = null;
+    let shotLoaded = false;
+    // Display geometry of the current capture, so the backdrop can follow the window
+    // on every move event without waiting for a new capture.
+    let shotGeom: { dx: number; dy: number; dw: number; dh: number; scale: number } | null = null;
     let timer: number | null = null;
     let refreshTimer: number | null = null;
     const root = document.documentElement;
     const setFocus = (focused: boolean) => root.setAttribute("data-win-focus", focused ? "true" : "false");
     setFocus(document.hasFocus());
+    const placeShot = (g: { wx: number; wy: number }) => {
+      if (!shotGeom) return;
+      const scale = shotGeom.scale || 1;
+      root.style.setProperty("--glass-shot-w", `${shotGeom.dw / scale}px`);
+      root.style.setProperty("--glass-shot-h", `${shotGeom.dh / scale}px`);
+      root.style.setProperty("--glass-shot-x", `${60 + (shotGeom.dx - g.wx) / scale}px`);
+      root.style.setProperty("--glass-shot-y", `${60 + (shotGeom.dy - g.wy) / scale}px`);
+    };
     const captureBackdrop = async () => {
       try {
         const shot = await api.captureGlass?.();
         if (!alive || !shot) return;
+        // Skip identical captures so the backdrop does not blink when nothing changed.
+        if (lastShot === shot.data) {
+          shotLoaded = true;
+          return;
+        }
         const next = URL.createObjectURL(await (await fetch(shot.data)).blob());
+        // Decode the new image before swapping it in, so the old backdrop stays
+        // visible until the new one can paint (no gap = no blink).
+        try {
+          const img = new Image();
+          img.src = next;
+          await img.decode();
+        } catch {
+          /* decode is best-effort; the browser still loads the image */
+        }
         if (!alive) {
           URL.revokeObjectURL(next);
           return;
         }
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        lastShot = shot.data;
+        shotLoaded = true;
+        const prev = objectUrl;
         objectUrl = next;
-        const scale = shot.scale || 1;
+        shotGeom = { dx: shot.dx, dy: shot.dy, dw: shot.dw, dh: shot.dh, scale: shot.scale || 1 };
         root.style.setProperty("--glass-shot", `url("${next}")`);
-        root.style.setProperty("--glass-shot-w", `${shot.dw / scale}px`);
-        root.style.setProperty("--glass-shot-h", `${shot.dh / scale}px`);
-        root.style.setProperty("--glass-shot-x", `${60 + (shot.dx - shot.wx) / scale}px`);
-        root.style.setProperty("--glass-shot-y", `${60 + (shot.dy - shot.wy) / scale}px`);
+        placeShot(shot);
+        // Revoke the previous blob only after the new image is in place, to avoid a flash.
+        if (prev) window.setTimeout(() => URL.revokeObjectURL(prev), 500);
       } catch {
         /* keep the previous backdrop or the CSS gradient */
       }
     };
-    // Keep a recent snapshot ready so the switch on blur is instant.
-    void captureBackdrop();
+    // Keep the capture fresh while the window is visible. The capture is the only
+    // backdrop when Windows drops acrylic (unfocused, transparency effects off,
+    // battery saver), so retry quickly until the first shot arrives and refresh
+    // periodically after that. Unchanged shots are skipped, so this does not blink.
+    const scheduleRefresh = (delay: number) => {
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        if (!alive) return;
+        if (document.hidden) {
+          scheduleRefresh(2000);
+          return;
+        }
+        void captureBackdrop().then(() => {
+          if (alive) scheduleRefresh(shotLoaded ? 4000 : 1500);
+        });
+      }, delay);
+    };
+    void captureBackdrop().then(() => {
+      if (alive) scheduleRefresh(shotLoaded ? 4000 : 1500);
+    });
+    const onVisible = () => {
+      if (!alive || document.hidden) return;
+      // Coming back from the tray / lock screen: take a fresh capture right away.
+      void captureBackdrop();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     // Moving or resizing the window changes which slice of the screen is behind it.
     let moveTimer: number | null = null;
-    const offPos = api.onWindowPos?.(() => {
-      if (!alive || !document.hasFocus()) return;
+    const offPos = api.onWindowPos?.((g) => {
+      if (!alive || !g) return;
+      // Move the existing capture with the window right away, so the glass follows
+      // the desktop while the window is dragged (no jump at the end of the drag).
+      placeShot(g);
       if (moveTimer !== null) window.clearTimeout(moveTimer);
       moveTimer = window.setTimeout(() => {
         moveTimer = null;
         if (alive) void captureBackdrop();
-      }, 450);
+      }, 200);
     });
-    const scheduleRefresh = () => {
-      if (refreshTimer !== null) window.clearInterval(refreshTimer);
-      refreshTimer = window.setInterval(() => {
-        if (alive && document.hasFocus() && !document.hidden) void captureBackdrop();
-      }, 5000);
-    };
-    scheduleRefresh();
     const onFocus = () => {
       if (!alive) return;
       setFocus(true);
+      // Re-capture on focus too: the desktop behind the window may have changed.
       void captureBackdrop();
     };
     const onBlur = () => {
@@ -125,6 +175,7 @@ export default function App() {
       alive = false;
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisible);
       root.removeAttribute("data-win-focus");
       for (const n of ["--glass-shot", "--glass-shot-w", "--glass-shot-h", "--glass-shot-x", "--glass-shot-y"]) {
         root.style.removeProperty(n);
@@ -132,7 +183,7 @@ export default function App() {
       if (offPos) offPos();
       if (moveTimer !== null) window.clearTimeout(moveTimer);
       if (timer !== null) window.clearTimeout(timer);
-      if (refreshTimer !== null) window.clearInterval(refreshTimer);
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [ready, settings.theme]);

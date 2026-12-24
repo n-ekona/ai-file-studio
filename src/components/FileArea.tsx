@@ -403,6 +403,7 @@ function ContextMenu({
   const targets = selection.includes(entry.path) ? selection : [entry.path];
   const single = targets.length === 1;
   const archives = targets.filter((p) => /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|lzh)$/i.test(p));
+  const allApps = targets.length > 0 && targets.every((p) => /\.(exe|lnk)$/i.test(p));
   const pinned = useStudio((s) => (s.settings.pinnedPaths || []).includes(entry.path));
 
   useEffect(() => {
@@ -431,6 +432,14 @@ function ContextMenu({
       <button onClick={run(() => void api?.revealPath(entry.path))}>
         <Icon name="folder" size={14} /> エクスプローラーで表示
       </button>
+      <button onClick={run(() => void store.createShortcuts(targets))}>
+        <Icon name="link" size={14} /> ショートカットを作成
+      </button>
+      {allApps ? (
+        <button onClick={run(() => void store.addApps(targets))}>
+          <Icon name="grid" size={14} /> アプリ一覧に追加
+        </button>
+      ) : null}
       {archives.length ? (
         <button onClick={run(() => void store.extractArchives(archives))}>
           <Icon name="archive" size={14} /> ここに展開
