@@ -351,6 +351,7 @@ function FileCard({
               }
             }}
             onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
           />
         ) : (
           <span className="card-name">
@@ -379,6 +380,46 @@ function FileCard({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** Inline name editor for the list and details rows (the grid card has its own). */
+function RowName({ entry, className }: { entry: FileEntry; className: string }) {
+  const renameTarget = useStudio((s) => s.renameTarget);
+  const [renaming, setRenaming] = useState(renameTarget === entry.path);
+  const [draft, setDraft] = useState(entry.name);
+
+  useEffect(() => {
+    if (renameTarget === entry.path) {
+      setRenaming(true);
+      setDraft(entry.name);
+    }
+  }, [renameTarget, entry.path, entry.name]);
+
+  const commit = () => {
+    setRenaming(false);
+    useStudio.getState().setRenameTarget(null);
+    if (draft.trim() && draft !== entry.name) void useStudio.getState().renamePath(entry.path, draft.trim());
+  };
+
+  if (!renaming) return <span className={className}>{entry.name}</span>;
+  return (
+    <input
+      className="rename-input"
+      autoFocus
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") {
+          setRenaming(false);
+          useStudio.getState().setRenameTarget(null);
+        }
+      }}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    />
   );
 }
 
@@ -548,7 +589,7 @@ export function FileArea() {
   const selection = useStudio((s) => s.selection);
   const view = useStudio((s) => s.view);
   const api = useStudio((s) => s.api);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 900, h: 600 });
   const [scrollTop, setScrollTop] = useState(0);
@@ -626,14 +667,20 @@ export function FileArea() {
     setSelecting(true);
   };
 
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
-    ro.observe(el);
-    setBox({ w: el.clientWidth, h: el.clientHeight });
-    return () => ro.disconnect();
+  // Measure the scroll area whenever its DOM node changes. A plain [] effect missed
+  // the node when it was recreated or still absent, leaving the grid on a stale width.
+  const scrollObs = useRef<ResizeObserver | null>(null);
+  const setScrollNode = useCallback((node: HTMLDivElement | null) => {
+    scrollObs.current?.disconnect();
+    scrollObs.current = null;
+    scrollRef.current = node;
+    if (!node) return;
+    const ro = new ResizeObserver(() => setBox({ w: node.clientWidth, h: node.clientHeight }));
+    ro.observe(node);
+    scrollObs.current = ro;
+    setBox({ w: node.clientWidth, h: node.clientHeight });
   }, []);
+  useEffect(() => () => scrollObs.current?.disconnect(), []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
@@ -647,9 +694,25 @@ export function FileArea() {
   const selectedSet = useMemo(() => new Set(selection), [selection]);
 
   const mode = settings.viewMode;
-  const cell = settings.thumbSize;
   const gap = 14;
-  const cols = mode === "grid" ? Math.max(1, Math.floor((box.w - 12) / (cell + gap))) : 1;
+  const baseCell = settings.thumbSize;
+  // Fit the row to the available width. Counting only whole `thumbSize` tiles left
+  // wide empty margins (opening the preview/AI panel dropped the grid to 3 columns),
+  // so take one more column when its tiles stay close to the chosen size.
+  const avail = Math.max(1, box.w - 12);
+  const fitCell = (n: number) => Math.floor((avail - gap * (n - 1)) / n);
+  let cols = 1;
+  let cell = baseCell;
+  if (mode === "grid") {
+    cols = Math.max(1, Math.floor((avail + gap) / (baseCell + gap)));
+    const extra = fitCell(cols + 1);
+    if (extra >= Math.ceil(baseCell * 0.85)) {
+      cols += 1;
+      cell = extra;
+    } else {
+      cell = Math.min(baseCell, fitCell(cols));
+    }
+  }
   const rowH = mode === "grid" ? cell + 64 : mode === "list" ? 44 : 30;
 
   const entries = listing.entries;
@@ -861,7 +924,7 @@ export function FileArea() {
 
       <div
         className="file-scroll"
-        ref={scrollRef}
+        ref={setScrollNode}
         onScroll={onScroll}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest("[data-path]")) return;
@@ -930,7 +993,7 @@ export function FileArea() {
                     <span className="list-glyph" style={{ color: KIND_COLOR[entry.kind] }}>
                       {entry.isDir ? "📁" : KIND_GLYPH[entry.kind] || "📦"}
                     </span>
-                    <span className="list-name">{entry.name}</span>
+                    <RowName entry={entry} className="list-name" />
                     <span className="list-kind">{kindLabel(entry.kind)}</span>
                     <span className="list-size">{entry.isDir ? "—" : formatBytes(entry.size)}</span>
                     <span className="list-date">{formatDate(entry.mtime)}</span>
@@ -958,7 +1021,7 @@ export function FileArea() {
                       <span className="list-glyph" style={{ color: KIND_COLOR[entry.kind] }}>
                         {entry.isDir ? "📁" : KIND_GLYPH[entry.kind] || "📦"}
                       </span>
-                      {entry.name}
+                      <RowName entry={entry} className="details-name-text" />
                     </span>
                     <span>{kindLabel(entry.kind)}</span>
                     <span className="num">{entry.isDir ? "—" : formatBytes(entry.size)}</span>
