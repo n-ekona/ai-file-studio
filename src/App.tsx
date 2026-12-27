@@ -6,6 +6,7 @@ import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
 import { FileArea } from "./components/FileArea";
 import { AppsLauncher } from "./components/AppsLauncher";
+import { CalendarView } from "./components/CalendarView";
 import { StatusBar } from "./components/StatusBar";
 import { AIPanel } from "./components/AIPanel";
 import { ImageLightbox, PreviewPanel } from "./components/Preview";
@@ -244,13 +245,19 @@ export default function App() {
       const store = useStudio.getState();
       useStudio.setState({ updateProgress: s });
       if (s.status === "available") store.toast(`新しいバージョン ${s.version ?? ""} が見つかりました。ダウンロード中…`, "info");
-      else if (s.status === "downloaded") store.toast(`更新 ${s.version ?? ""} のダウンロードが完了しました。再起動で適用されます。`, "success");
+      else if (s.status === "downloaded") {
+        store.toast(`更新 ${s.version ?? ""} のダウンロードが完了しました。再起動で適用されます。`, "success");
+        store.notifyDesktop("アップデートの準備ができました", `v${s.version ?? ""} を再起動で適用します`);
+      }
       else if (s.status === "not-available") {
         window.setTimeout(() => {
           if (useStudio.getState().updateProgress?.status === "not-available") useStudio.setState({ updateProgress: null });
         }, 3000);
       }
-      else if (s.status === "error") store.toast(`更新チェックに失敗しました: ${s.message ?? ""}`, "error");
+      else if (s.status === "error") {
+        store.toast(`更新チェックに失敗しました: ${s.message ?? ""}`, "error");
+        store.notifyDesktop("アップデートに失敗しました", s.message || "更新の確認またはダウンロードに失敗しました");
+      }
     });
     return () => off();
   }, [ready]);
@@ -532,7 +539,7 @@ export default function App() {
           </>
         )}
         <main className="center">
-          {view.kind === "apps" ? <AppsLauncher /> : <FileArea />}
+          {view.kind === "apps" ? <AppsLauncher /> : view.kind === "calendar" ? <CalendarView /> : <FileArea />}
         </main>
         {showRight ? (
           <>

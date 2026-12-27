@@ -1,6 +1,6 @@
 import type {
-  AppEntry, AiAction, AppFolder, AiAnalysisResult, BootstrapData, ChatMessage, DirListing, FileEntry, FileKind, FileTag,
-  LanStatus, OperationRecord, OrganizeOperation, Proposal, ProviderConfig, SearchQuery, SmartView,
+  AppEntry, AiAction, AppFolder, AiAnalysisResult, BootstrapData, CalendarEventsResult, ChatMessage, DirListing, FileEntry, FileKind, FileTag,
+  IntegrationStatus, LanStatus, OperationRecord, OrganizeOperation, Proposal, ProviderConfig, SearchQuery, SmartView,
   TagCount, Workspace,
 } from "./types";
 
@@ -113,9 +113,20 @@ export interface StudioApi {
   trash(paths: string[]): Promise<{ ok: boolean; path: string; error?: string }[]>;
   deletePaths(paths: string[]): Promise<{ ok: boolean; path: string; error?: string }[]>;
   openPath(path: string): Promise<boolean>;
+  openExternal(url: string): Promise<boolean>;
+  notify(title: string, body?: string): Promise<boolean>;
+  integrationsStatus(): Promise<IntegrationStatus>;
+  saveGoogleCredentials(payload: { clientId?: string; clientSecret?: string }): Promise<IntegrationStatus>;
+  connectGoogle(payload: { clientId?: string; clientSecret?: string }): Promise<IntegrationStatus>;
+  disconnectGoogle(): Promise<IntegrationStatus>;
+  saveNotion(payload: { token?: string; clearToken?: boolean; databaseId?: string; databaseName?: string; dateProperty?: string }): Promise<IntegrationStatus>;
+  notionDatabases(token?: string): Promise<{ id: string; title: string; url: string }[]>;
+  calendarEvents(payload?: { timeMin?: string; timeMax?: string }): Promise<CalendarEventsResult>;
   createShortcut(paths: string[]): Promise<{ ok: boolean; path: string; target: string; error?: string }[]>;
   revealPath(path: string): Promise<boolean>;
   readText(path: string, options?: { max?: number }): Promise<{ text: string; truncated: boolean; size: number }>;
+  /** Overwrite a text file in place (UTF-8). */
+  writeText(path: string, text: string): Promise<{ size: number; mtime: number }>;
   copyText(text: string): Promise<boolean>;
   /** Desktop wallpaper as a data URL (glass backdrop); null when unreadable. */
   wallpaper(): Promise<string | null>;

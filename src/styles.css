@@ -348,6 +348,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .side-scroll { overflow-y: auto; overflow-x: hidden; padding: 6px 6px 20px; }
 .side-section { margin-bottom: 6px; }
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 4px 2px; }
+/* Keep the collapse button from sitting on top of the first section's plus button. */
+.side-scroll > .side-section:first-child .side-head { padding-right: 32px; }
 .side-title {
   display: flex; align-items: center; gap: 6px;
   background: none; border: 0; color: var(--muted);
@@ -381,8 +383,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
   padding: 8px; margin-top: 4px; border-top: 1px dashed var(--line);
 }
 .side-filter { margin: 2px 4px 6px; height: 26px; font-size: 11.5px; }
-.hover-only { opacity: 0; visibility: hidden; transition: opacity 0.12s; }
-.side-item:hover .hover-only, .side-item.ws:hover .hover-only { opacity: 1; visibility: visible; }
+/* Row actions do not reserve space: the label reaches the right edge and the buttons
+   appear only while the pointer is over the row. */
+.hover-only { display: none; }
+.side-item:hover .hover-only, .side-item.ws:hover .hover-only, .side-item.pinned:hover .hover-only { display: inline-flex; }
 /* Workspace / pin rows carry three action buttons; tighten the gaps so all of them stay
    inside the panel instead of sliding under the scrollbar edge. */
 .side-item.ws,
@@ -1883,6 +1887,53 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
   box-shadow: 4px 0 14px rgba(0, 0, 0, 0.25);
 }
 .sidebar-reopen:hover { color: var(--text); border-color: var(--accent); }
+
+/* text preview: in-place editing */
+.text-preview-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.text-preview-bar .spacer { flex: 1; }
+.text-editor {
+  width: 100%; min-height: 280px; flex: 1; resize: vertical;
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+  padding: 10px 12px; white-space: pre; overflow: auto;
+  user-select: text; -webkit-user-select: text;
+}
+.text-editor:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.text-preview { display: flex; flex-direction: column; }
+
+/* calendar view */
+.calendar-view { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; padding: 12px 16px 24px; gap: 10px; }
+.calendar-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.calendar-title { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.calendar-actions { margin-left: auto; display: flex; gap: 6px; }
+.calendar-warn { padding: 7px 10px; border-radius: var(--radius-sm); background: rgba(255, 120, 100, 0.12); border: 1px solid rgba(255, 120, 100, 0.35); color: var(--text); font-size: 11.5px; }
+.calendar-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 48px 16px; color: var(--muted); }
+.calendar-empty h3 { margin: 0; color: var(--text); font-size: 14px; }
+.calendar-empty p { margin: 0; max-width: 420px; }
+.calendar-list { display: flex; flex-direction: column; gap: 14px; }
+.calendar-day { display: flex; flex-direction: column; gap: 4px; }
+.calendar-day-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 2px 4px; border-bottom: 1px solid var(--line-soft); }
+.calendar-day-head strong { font-size: 12.5px; }
+.calendar-event { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); border-left: 3px solid var(--accent); }
+.calendar-event.notion { border-left-color: var(--accent-2, #c98bff); }
+.calendar-event-time { min-width: 108px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calendar-event-body { min-width: 0; flex: 1; }
+.calendar-event-title { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-event-sub { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-source { font-size: 9.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.calendar-source.google { color: #7aa7ff; border-color: rgba(122, 167, 255, 0.4); }
+.calendar-source.notion { color: #c98bff; border-color: rgba(201, 139, 255, 0.4); }
+
+/* integrations settings */
+.integration-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.integration-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.integration-card .field { margin: 0; }
+.badge.soft.ok { color: #7ce0a3; border-color: rgba(124, 224, 163, 0.4); }
+
+/* app launcher: stronger selected state */
+.app-card-wrap.selected .app-card { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.app-card-wrap.selected .app-name { color: var(--text); font-weight: 600; }
 
 /* mini player: loop button + auto-hiding bars */
 .mini-icon.active { color: var(--accent, #7c9cff); background: rgba(124, 156, 255, 0.16); }

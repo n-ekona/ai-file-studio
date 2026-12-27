@@ -208,6 +208,39 @@ export interface AppSettings {
   lanEnabled: boolean;
   lanPort: number;
   lanToken: string;
+  /** デスクトップ通知（圧縮完了・更新・アプリ起動など） */
+  notifications: boolean;
+  /** リスト・詳細表示の1行の幅（px）。0 で全幅 */
+  listRowWidth: number;
+}
+
+export interface CalendarEvent {
+  id: string;
+  source: "google" | "notion";
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string;
+  url: string;
+  description: string;
+}
+
+export interface CalendarSourceStatus {
+  ok: boolean;
+  configured: boolean;
+  error: string;
+}
+
+export interface CalendarEventsResult {
+  events: CalendarEvent[];
+  sources: { google: CalendarSourceStatus; notion: CalendarSourceStatus };
+}
+
+export interface IntegrationStatus {
+  secure: boolean;
+  google: { clientId: string; clientSecretSet: boolean; connected: boolean };
+  notion: { tokenSet: boolean; databaseId: string; databaseName: string; dateProperty: string };
 }
 
 export interface LanStatus {
@@ -282,7 +315,7 @@ export interface AppEntry {
 }
 
 export interface ViewState {
-  kind: "folder" | "workspace" | "smart" | "tag" | "search" | "duplicates" | "virtual" | "apps";
+  kind: "folder" | "workspace" | "smart" | "tag" | "search" | "duplicates" | "virtual" | "apps" | "calendar";
   path?: string;
   roots?: string[];
   id?: string;

@@ -61,7 +61,9 @@ function AppCard({
   currentFolderId,
   menuOpen,
   selected,
+  selectedOnly,
   onToggle,
+  onSelectOnly,
   onMenu,
 }: {
   entry: AppEntry;
@@ -69,7 +71,9 @@ function AppCard({
   currentFolderId: string | null;
   menuOpen: boolean;
   selected: boolean;
+  selectedOnly: boolean;
   onToggle: (path: string) => void;
+  onSelectOnly: (path: string) => void;
   onMenu: (open: boolean) => void;
 }) {
   const api = useStudio((s) => s.api);
@@ -84,13 +88,17 @@ function AppCard({
       <button
         className="app-card"
         data-app-path={entry.path}
-        title={`${entry.path}\n右クリックで場所を開く · Ctrl+クリックで選択`}
+        title={`${entry.path}\nクリックで選択 · もう一度クリックで起動 · Ctrl+クリックで複数選択`}
         onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) {
             onToggle(entry.path);
             return;
           }
-          void useStudio.getState().launchApp(entry.path);
+          if (selectedOnly) {
+            void useStudio.getState().launchApp(entry.path);
+            return;
+          }
+          onSelectOnly(entry.path);
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -307,6 +315,8 @@ export function AppsLauncher() {
     });
   };
 
+  const selectOnly = (path: string) => setSelected(new Set([path]));
+
   const launchSelected = async () => {
     const targets = rows.filter((a) => selected.has(a.path));
     for (const a of targets) await useStudio.getState().launchApp(a.path);
@@ -397,6 +407,7 @@ export function AppsLauncher() {
         </button>
         <span className="apps-count">
           {rows.length} 件
+          <span className="muted"> · クリックで選択、もう一度クリックで起動</span>
           {scannedAt ? <span className="muted"> · {new Date(scannedAt).toLocaleString("ja-JP")}</span> : null}
         </span>
       </div>
@@ -493,7 +504,9 @@ export function AppsLauncher() {
             currentFolderId={openFolderId}
             menuOpen={menuFor === a.path}
             selected={selected.has(a.path)}
+            selectedOnly={selected.size === 1 && selected.has(a.path)}
             onToggle={toggleSelected}
+            onSelectOnly={selectOnly}
             onMenu={(open) => setMenuFor(open ? a.path : null)}
           />
         ))}

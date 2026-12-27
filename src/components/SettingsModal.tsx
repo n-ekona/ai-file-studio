@@ -4,8 +4,9 @@ import type { LanStatus, ProviderCapabilities, ProviderConfig } from "../lib/typ
 import { Icon } from "./icons";
 import { isDesktop } from "../lib/bridge";
 import { formatBytes, formatNumber } from "../lib/format";
+import { IntegrationsSettings } from "./IntegrationsSettings";
 
-type Tab = "ai" | "general" | "folders" | "data" | "ios";
+type Tab = "ai" | "general" | "folders" | "data" | "ios" | "integrations";
 
 const CAPABILITY_LABELS: { key: keyof ProviderCapabilities; label: string; hint: string }[] = [
   { key: "text", label: "テキスト", hint: "チャット・分類・整理案" },
@@ -39,6 +40,8 @@ export function SettingsModal() {
     setApiKey("");
     setTest(null);
     setModels([]);
+    const wanted = useStudio.getState().settingsTab as Tab;
+    if (wanted && ["ai", "general", "folders", "ios", "integrations", "data"].includes(wanted)) setTab(wanted);
     setThumbStats(boot?.thumbStats || null);
     void useStudio
       .getState()
@@ -210,9 +213,17 @@ export function SettingsModal() {
               ["folders", "操作を許可するフォルダ"],
               ["data", "データとインデックス"],
               ["ios", "iOSアプリ"],
+              ["integrations", "予定・Notion"],
             ] as [Tab, string][]
           ).map(([key, label]) => (
-            <button key={key} className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
+            <button
+              key={key}
+              className={`tab ${tab === key ? "active" : ""}`}
+              onClick={() => {
+                setTab(key);
+                useStudio.setState({ settingsTab: key });
+              }}
+            >
               {label}
             </button>
           ))}
@@ -619,6 +630,21 @@ export function SettingsModal() {
                   value={settings.thumbSize}
                   onChange={(e) => void useStudio.getState().patchSettings({ thumbSize: Number(e.target.value) })}
                 />
+                <span className="muted tiny">変更するとファイル一覧にすぐ反映されます（プレビュー）。</span>
+              </label>
+              <label className="field">
+                <span>
+                  リスト・詳細表示の1行の幅: {settings.listRowWidth ? `${settings.listRowWidth}px` : "全幅"}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1500}
+                  step={25}
+                  value={settings.listRowWidth ?? 0}
+                  onChange={(e) => void useStudio.getState().patchSettings({ listRowWidth: Number(e.target.value) })}
+                />
+                <span className="muted tiny">変更するとファイル一覧にすぐ反映されます。0 で全幅です。</span>
               </label>
               <label className="field">
                 <span>既定の並び順</span>
@@ -663,6 +689,17 @@ export function SettingsModal() {
                   onChange={(e) => void useStudio.getState().patchSettings({ showHidden: e.target.checked })}
                 />
                 <span>隠しファイルを表示</span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={settings.notifications !== false}
+                  onChange={(e) => {
+                    void useStudio.getState().patchSettings({ notifications: e.target.checked });
+                    if (e.target.checked) useStudio.getState().notifyDesktop("通知をオンにしました", "圧縮完了・アップデート・アプリ起動をお知らせします");
+                  }}
+                />
+                <span>デスクトップ通知を表示（圧縮完了・アップデート・アプリ起動・失敗など）</span>
               </label>
             </div>
           ) : null}
@@ -796,6 +833,8 @@ export function SettingsModal() {
               </div>
             </div>
           ) : null}
+
+          {tab === "integrations" ? <IntegrationsSettings /> : null}
 
           {tab === "data" ? (
             <div className="settings-form">

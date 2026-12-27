@@ -107,6 +107,8 @@ interface StudioState {
   confirm: ConfirmOptions | null;
   opProgress: OpProgressState | null;
   updateProgress: UpdateProgressState | null;
+  /** Tab selected when the settings modal opens. */
+  settingsTab: string;
 
   askConfirm(options: ConfirmOptions): Promise<boolean>;
   answerConfirm(ok: boolean): void;
@@ -117,6 +119,8 @@ interface StudioState {
   openWorkspace(id: string): Promise<void>;
   openSmartView(id: string): Promise<void>;
   openApps(): Promise<void>;
+  openCalendar(): Promise<void>;
+  notifyDesktop(title: string, body?: string): void;
   loadApps(force?: boolean): Promise<void>;
   setAppsSort(sort: "name" | "date" | "dir"): void;
   launchApp(path: string): Promise<void>;
@@ -239,6 +243,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   lanEnabled: false,
   lanPort: 47831,
   lanToken: "",
+  notifications: true,
+  listRowWidth: 0,
 };
 
 const emptyListing: ListingState = { entries: [], total: 0, hasMore: false, loading: false, error: null };
@@ -514,6 +520,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
   confirm: null,
   opProgress: null,
   updateProgress: null,
+  settingsTab: "ai",
 
   askConfirm(options) {
     // A second ask replaces the first: the old one resolves false so its await
@@ -631,6 +638,19 @@ export const useStudio = create<StudioState>()((set, get) => ({
     return get().navigate({ kind: "apps", label: "アプリ" });
   },
 
+  async openCalendar() {
+    return get().navigate({ kind: "calendar", label: "予定" });
+  },
+
+  notifyDesktop(title, body) {
+    const s = get();
+    if (s.settings.notifications === false) return;
+    if (!s.api || !isDesktop) return;
+    void s.api.notify?.(title, body).catch(() => {
+      /* notifications are best-effort */
+    });
+  },
+
   async loadApps(force = false) {
     const api = get().api;
     if (!api || get().appsLoading) return;
@@ -655,10 +675,15 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   async launchApp(path) {
+    const name = basename(path).replace(/\.(exe|lnk)$/i, "");
     try {
       await get().api?.openPath(path);
+      get().toast(`「${name}」を起動しました`, "success");
+      get().notifyDesktop("アプリを起動しました", name);
     } catch (err) {
-      get().toast((err as Error).message, "error");
+      const msg = (err as Error).message;
+      get().toast(msg, "error");
+      get().notifyDesktop("アプリを起動できませんでした", `${name}: ${msg}`);
     }
   },
 
@@ -996,6 +1021,14 @@ export const useStudio = create<StudioState>()((set, get) => ({
 
   async openPinned(path) {
     const api = get().api;
+    if (path === "::trash") {
+      try {
+        await api?.openPath("shell:RecycleBinFolder");
+      } catch (err) {
+        get().toast((err as Error).message, "error");
+      }
+      return;
+    }
     let isDir = false;
     if (api) {
       try {

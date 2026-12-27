@@ -181,8 +181,8 @@ export function Sidebar() {
                 title={p}
                 onClick={() => void useStudio.getState().openPinned(p)}
               >
-                <Icon name="pin" size={13} />
-                <span className="side-label">{basename(p)}</span>
+                <Icon name={p === "::trash" ? "trash" : "pin"} size={13} />
+                <span className="side-label">{p === "::trash" ? "ゴミ箱" : basename(p) || p}</span>
               </button>
               <button
                 className="icon-btn tiny hover-only"
@@ -223,6 +223,17 @@ export function Sidebar() {
           >
             <Icon name="plus" size={14} />
             <span className="side-label">フォルダを追加…</span>
+          </button>
+        </Section>
+
+        <Section title="予定" icon="calendar">
+          <button
+            className={`side-item ${view.kind === "calendar" ? "active" : ""}`}
+            onClick={() => void useStudio.getState().openCalendar()}
+            title="Google カレンダー・Notion の予定を表示"
+          >
+            <Icon name="calendar" size={14} />
+            <span className="side-label">予定を見る</span>
           </button>
         </Section>
 

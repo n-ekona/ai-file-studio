@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, protocol, screen, session, shell } from "electron";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { autoUpdater } = require("electron-updater");
@@ -28,6 +28,7 @@ import { createToolRunner } from "./services/ai/tools.mjs";
 import { analyzeFiles, naturalLanguageSearch, proposeOrganization, runChat } from "./services/ai/agent.mjs";
 import { imageFacts } from "./services/ai/local-vision.mjs";
 import { createLanApiServer } from "./services/lan-api.mjs";
+import { makeIntegrations } from "./services/integrations.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDev = !app.isPackaged;
@@ -44,6 +45,7 @@ const services = {
   db: null,
   thumbs: null,
   credentials: null,
+  integrations: null,
   win: null,
 };
 
@@ -483,7 +485,17 @@ function startNpuMonitor() {
 function registerIpc() {
   // --- bootstrap -------------------------------------------------------------
   handle("app:bootstrap", async () => {
-    const settings = readSettings(services.db);
+    let settings = readSettings(services.db);
+    // Pin the Trash and Downloads folders once, so they are always one click away.
+    if (!settings.pinnedDefaultsAdded) {
+      const existing = Array.isArray(settings.pinnedPaths) ? settings.pinnedPaths : [];
+      const defaults = ["::trash", app.getPath("downloads")].filter(Boolean);
+      const additions = defaults.filter((p) => !existing.includes(p));
+      settings = writeSettings(services.db, {
+        pinnedPaths: [...existing, ...additions],
+        pinnedDefaultsAdded: true,
+      });
+    }
     return {
       platform: process.platform,
       version: app.getVersion(),
@@ -548,6 +560,16 @@ function registerIpc() {
     await fsp.mkdir(path.dirname(fp), { recursive: true });
     await fsp.writeFile(fp, Buffer.from(data, "base64"));
     return fp;
+  });
+  handle("fs:writeText", async (args) => {
+    const fp = args?.path;
+    const text = args?.text;
+    if (!fp || typeof text !== "string") throw new Error("invalid text data");
+    const info = await fsp.stat(fp);
+    if (info.size > 64 * 1024 * 1024) throw new Error("ファイルが大きすぎて保存できません（64MB上限）");
+    await fsp.writeFile(fp, text, "utf8");
+    const next = await fsp.stat(fp);
+    return { size: next.size, mtime: next.mtimeMs };
   });
   // --- media tools (FFmpeg) --------------------------------------------------
   handle("media:tools", async () => ({ ffmpeg: Boolean(findFfmpeg()) }));
@@ -1372,6 +1394,35 @@ function registerIpc() {
     }
   });
   handle("app:defaults", async () => DEFAULT_SETTINGS);
+  handle("app:openExternal", async (args) => {
+    const url = String(args?.url || "");
+    if (!/^https?:\/\//i.test(url)) throw new Error("URLが不正です");
+    await shell.openExternal(url);
+    return true;
+  });
+  handle("app:notify", async (args) => {
+    if (!Notification.isSupported()) return false;
+    const title = String(args?.title || "AI File Studio");
+    const body = String(args?.body || "");
+    const note = new Notification({ title, body });
+    note.on("click", () => {
+      if (services.win && !services.win.isDestroyed()) {
+        services.win.show();
+        services.win.focus();
+      }
+    });
+    note.show();
+    return true;
+  });
+
+  // --- calendar integrations (Google Calendar / Notion) ---------------------
+  handle("integrations:status", async () => services.integrations.status());
+  handle("integrations:google:save", async (args) => services.integrations.saveGoogle(args || {}));
+  handle("integrations:google:connect", async (args) => services.integrations.connectGoogle(args || {}));
+  handle("integrations:google:disconnect", async () => services.integrations.disconnectGoogle());
+  handle("integrations:notion:save", async (args) => services.integrations.saveNotion(args || {}));
+  handle("integrations:notion:databases", async (args) => services.integrations.notionDatabases(args || {}));
+  handle("integrations:events", async (args) => services.integrations.events(args || {}));
 
   // --- LAN API (iOS app) -----------------------------------------------------
   handle("lan:status", async () => lanStatus());
@@ -1819,6 +1870,7 @@ app.whenReady().then(async () => {
 
   services.db = await new StudioDb(userPath("index.sqlite")).init();
   services.credentials = makeCredentialStore(services.db);
+  services.integrations = makeIntegrations(services.db);
   const cacheDir = readSettings(services.db).thumbCacheDir || userPath("thumbnails");
   services.thumbs = new ThumbnailService(cacheDir);
   try {

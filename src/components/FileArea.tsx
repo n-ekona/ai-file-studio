@@ -922,7 +922,7 @@ export function FileArea() {
       }}
     >
       {mode === "details" ? (
-        <div className="details-head">
+        <div className="details-head" style={{ maxWidth: settings.listRowWidth || undefined }}>
           {(
             [
               ["name", "名前"],
@@ -996,7 +996,7 @@ export function FileArea() {
                 ))}
               </div>
             ) : mode === "list" ? (
-              <div key={row.index} className="file-row list" style={{ top: row.index * rowH, height: rowH }}>
+              <div key={row.index} className="file-row list" style={{ top: row.index * rowH, height: rowH, maxWidth: settings.listRowWidth || undefined }}>
                 {row.items.map((entry) => (
                   <div
                     key={entry.path}
@@ -1023,7 +1023,7 @@ export function FileArea() {
                 ))}
               </div>
             ) : (
-              <div key={row.index} className="file-row details" style={{ top: row.index * rowH, height: rowH }}>
+              <div key={row.index} className="file-row details" style={{ top: row.index * rowH, height: rowH, maxWidth: settings.listRowWidth || undefined }}>
                 {row.items.map((entry) => (
                   <div
                     key={entry.path}

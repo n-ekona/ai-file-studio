@@ -71,13 +71,16 @@ export const DEFAULT_SETTINGS = {
   scanLimit: 200000,
   showHidden: false,
   accentKind: "all",
-  pinnedPaths: [],         // files pinned to the sidebar
+  pinnedPaths: [],         // files and folders pinned to the sidebar
   onboarded: false,
   providerOrder: [],
   thumbCacheDir: "",       // empty = <userData>/thumbnails
   lanEnabled: false,      // iOS app access over the local network
   lanPort: 47831,
   lanToken: "",           // generated when LAN access is enabled
+  notifications: true,    // desktop notifications
+  listRowWidth: 0,        // px, 0 = full width (list / details view)
+  pinnedDefaultsAdded: false, // default pins (Trash / Downloads) were added once
 };
 
 export function readSettings(db) {

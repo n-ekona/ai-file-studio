@@ -272,13 +272,19 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
             <button className="btn small" disabled={busy} onClick={async () => {
               setBusy(true); setMsg("圧縮中…");
               const off = api.onMediaProgress?.((p) => setMsg(p.msg));
+              const done = () => {
+                setMsg("保存しました");
+                const st = useStudio.getState();
+                st.toast("動画の圧縮が完了しました", "success");
+                st.notifyDesktop("動画の圧縮が完了しました", entry.name);
+              };
               try {
                 const base = entry.name.replace(/\.[^.]+$/, "");
                 if ((await api.mediaTools()).ffmpeg) {
                   const dest = await api.pickSaveFile("圧縮動画を保存", `${base}_compressed.mp4`, [{ name: "MP4 動画", extensions: ["mp4"] }]);
                   if (!dest) { setMsg(null); return; }
                   await api.compressVideo({ path: entry.path, targetMB: compressMB, dest });
-                  setMsg("保存しました");
+                  done();
                 } else {
                   const blob = await compressVideo(api.fileUrl(entry.path), compressMB, (m) => setMsg(m));
                   const ext = suggestedExt(blob.type);
@@ -286,10 +292,16 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
                   if (dest) {
                     const b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
                     await api.writeFile(dest, b64);
-                    setMsg("保存しました");
+                    done();
                   } else setMsg(null);
                 }
-              } catch (e) { setMsg((e as Error).message); } finally { off?.(); setBusy(false); }
+              } catch (e) {
+                const message = (e as Error).message;
+                setMsg(message);
+                const st = useStudio.getState();
+                st.toast(`動画の圧縮に失敗しました: ${message}`, "error");
+                st.notifyDesktop("動画の圧縮に失敗しました", `${entry.name}: ${message}`);
+              } finally { off?.(); setBusy(false); }
             }}>圧縮して保存</button>
           </div>
           {msg ? <div className="media-tool-progress">{msg}</div> : null}
@@ -528,9 +540,13 @@ function TextPreview({ entry }: { entry: FileEntry }) {
   const api = useStudio((s) => s.api)!;
   const [state, setState] = useState<{ text: string; truncated: boolean; error?: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     let alive = true;
     setState(null);
+    setEditing(false);
     api
       .readText(entry.path)
       .then((r) => alive && setState({ text: r.text, truncated: r.truncated }))
@@ -545,20 +561,81 @@ function TextPreview({ entry }: { entry: FileEntry }) {
 
   const lines = state.text.split("\n");
   const copy = async () => { try { await navigator.clipboard.writeText(state.text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* */ } };
+  const startEdit = () => {
+    setDraft(state.text);
+    setEditing(true);
+  };
+  const cancelEdit = () => {
+    setEditing(false);
+    setDraft("");
+  };
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await api.writeText(entry.path, draft);
+      setState({ text: draft, truncated: false });
+      setEditing(false);
+      useStudio.getState().toast("テキストを保存しました", "success");
+      void useStudio.getState().reload();
+    } catch (err) {
+      useStudio.getState().toast(`保存に失敗しました: ${(err as Error).message}`, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="text-preview">
-      <div style={{ display: "flex", justifyContent: "flex-end", padding: "4px 8px" }}>
-        <button className="btn ghost small" onClick={() => void copy()}>{copied ? "コピーしました" : "コピー"}</button>
+      <div className="text-preview-bar">
+        {editing ? (
+          <>
+            <span className="muted tiny">編集中 · Ctrl+S で保存</span>
+            <span className="spacer" />
+            <button className="btn primary small" disabled={saving} onClick={() => void save()}>
+              {saving ? <span className="spinner tiny" /> : null} 保存
+            </button>
+            <button className="btn ghost small" disabled={saving} onClick={cancelEdit}>
+              キャンセル
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="spacer" />
+            <button className="btn ghost small" disabled={state.truncated} title={state.truncated ? "先頭のみ表示しているため編集できません" : "このテキストを編集"} onClick={startEdit}>
+              <Icon name="edit" size={12} /> 編集
+            </button>
+            <button className="btn ghost small" onClick={() => void copy()}>{copied ? "コピーしました" : "コピー"}</button>
+          </>
+        )}
       </div>
       {state.truncated ? <div className="notice">大きいファイルのため先頭のみ表示しています</div> : null}
-      <div className="code-lines" style={{ userSelect: "text", WebkitUserSelect: "text" }}>
-        {lines.slice(0, 4000).map((line, i) => (
-          <div className="code-line" key={i}>
-            <span className="line-no">{i + 1}</span>
-            <span className="line-text" style={{ userSelect: "text", WebkitUserSelect: "text" }}>{line || " "}</span>
-          </div>
-        ))}
-      </div>
+      {editing ? (
+        <textarea
+          className="text-editor"
+          autoFocus
+          spellCheck={false}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+              e.preventDefault();
+              void save();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              cancelEdit();
+            }
+          }}
+        />
+      ) : (
+        <div className="code-lines" style={{ userSelect: "text", WebkitUserSelect: "text" }}>
+          {lines.slice(0, 4000).map((line, i) => (
+            <div className="code-line" key={i}>
+              <span className="line-no">{i + 1}</span>
+              <span className="line-text" style={{ userSelect: "text", WebkitUserSelect: "text" }}>{line || " "}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

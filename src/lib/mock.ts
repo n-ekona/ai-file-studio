@@ -313,6 +313,8 @@ export function createMockApi(): StudioApi {
     lanEnabled: false,
     lanPort: 47831,
     lanToken: "",
+    notifications: true,
+    listRowWidth: 0,
   };
 
   const allEntries = (): FileEntry[] => {
@@ -551,12 +553,52 @@ export function createMockApi(): StudioApi {
     async openPath() {
       return true;
     },
+    async openExternal() {
+      return true;
+    },
+    async notify() {
+      return true;
+    },
+    async integrationsStatus() {
+      return {
+        secure: false,
+        google: { clientId: "", clientSecretSet: false, connected: false },
+        notion: { tokenSet: false, databaseId: "", databaseName: "", dateProperty: "" },
+      };
+    },
+    async saveGoogleCredentials() {
+      return this.integrationsStatus();
+    },
+    async connectGoogle() {
+      throw new Error("Google カレンダーの連携はデスクトップ版で利用できます");
+    },
+    async disconnectGoogle() {
+      return this.integrationsStatus();
+    },
+    async saveNotion() {
+      return this.integrationsStatus();
+    },
+    async notionDatabases() {
+      throw new Error("Notion の連携はデスクトップ版で利用できます");
+    },
+    async calendarEvents() {
+      return {
+        events: [],
+        sources: {
+          google: { ok: false, configured: false, error: "" },
+          notion: { ok: false, configured: false, error: "" },
+        },
+      };
+    },
     async revealPath() {
       return true;
     },
     async readText(path) {
       const body = `# ${fileName(path)}\n\nこれはデモ用のテキストプレビューです。\nデスクトップ版では実際のファイル内容が表示されます。\n\n- path: ${path}\n- 生成日時: ${new Date().toISOString()}\n`;
       return { text: body, truncated: false, size: body.length };
+    },
+    async writeText(_path, text) {
+      return { size: text.length, mtime: Date.now() };
     },
     async hash() {
       return "demo-hash";
