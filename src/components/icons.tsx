@@ -55,6 +55,7 @@ export const PATHS: Record<string, string> = {
   grip: "M9 5v14M15 5v14",
   "arrow-right": "M5 12h14M12 5l7 7-7 7",
   pip: "M3 5h18v14H3zM13 11h6v5h-6z",
+  loop: "M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
   link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5",
 };
 

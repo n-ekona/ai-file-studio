@@ -188,6 +188,8 @@ export interface AppSettings {
   sort: string;
   order: "asc" | "desc";
   sidebarWidth: number;
+  /** 左サイドバーを表示するか */
+  sidebarOpen: boolean;
   previewWidth: number;
   previewOpen: boolean;
   allowedRoots: string[];

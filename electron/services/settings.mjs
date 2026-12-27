@@ -61,6 +61,7 @@ export const DEFAULT_SETTINGS = {
   sort: "name",
   order: "asc",
   sidebarWidth: 248,
+  sidebarOpen: true,
   previewWidth: 380,
   previewOpen: true,
   allowedRoots: [],        // folders AI is allowed to operate in

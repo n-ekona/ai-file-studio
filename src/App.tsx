@@ -481,9 +481,10 @@ export default function App() {
   }, []);
 
   // Keep the file area usable on narrow windows: panels shrink before the center does.
+  const showLeft = settings.sidebarOpen !== false;
   const showRight = settings.previewOpen && vw >= 900;
   const effLeft = Math.min(leftW, Math.max(180, Math.round(vw * 0.3)));
-  const effRight = Math.min(rightW, Math.max(280, vw - effLeft - 340));
+  const effRight = Math.min(rightW, Math.max(280, vw - (showLeft ? effLeft : 0) - 340));
 
   if (!ready) {
     return (
@@ -507,11 +508,29 @@ export default function App() {
       <div
         className={`workspace ${showRight ? "" : "no-preview"}`}
         style={{
-          gridTemplateColumns: `${effLeft}px 5px minmax(0, 1fr)${showRight ? ` 5px ${effRight}px` : ""}`,
+          gridTemplateColumns: `${showLeft ? effLeft : 0}px ${showLeft ? 5 : 0}px minmax(0, 1fr)${
+            showRight ? ` 5px ${effRight}px` : ""
+          }`,
         }}
       >
-        <Sidebar />
-        <div className="splitter" onMouseDown={startDrag("left")} title="ドラッグで幅を変更" />
+        {showLeft ? (
+          <>
+            <Sidebar />
+            <div className="splitter" onMouseDown={startDrag("left")} title="ドラッグで幅を変更" />
+          </>
+        ) : (
+          <>
+            <div className="sidebar-collapsed" style={{ gridColumn: "1 / span 2" }} />
+            <button
+              className="sidebar-reopen"
+              title="サイドバーを開く"
+              aria-label="サイドバーを開く"
+              onClick={() => void useStudio.getState().patchSettings({ sidebarOpen: true })}
+            >
+              <Icon name="chevron" size={14} />
+            </button>
+          </>
+        )}
         <main className="center">
           {view.kind === "apps" ? <AppsLauncher /> : <FileArea />}
         </main>

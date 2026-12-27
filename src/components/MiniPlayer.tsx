@@ -16,6 +16,9 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
+  const [loop, setLoop] = useState(false);
+  const [uiVisible, setUiVisible] = useState(true);
+  const hideTimer = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,6 +38,32 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     media.playbackRate = speed;
   }, [speed]);
 
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!media) return;
+    media.loop = loop;
+  }, [loop]);
+
+  /** Show the bars and restart the auto-hide timer (hidden 2.6 s after the last move). */
+  const wake = () => {
+    setUiVisible(true);
+    if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setUiVisible(false), 2600);
+  };
+
+  useEffect(() => {
+    wake();
+    return () => {
+      if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+    };
+  }, []);
+
+  const sleepUi = () => {
+    if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+    hideTimer.current = null;
+    setUiVisible(false);
+  };
+
   const toggle = () => {
     const media = mediaRef.current;
     if (!media) return;
@@ -51,10 +80,11 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     media.currentTime = Math.max(0, Math.min(media.duration || 0, media.currentTime + delta));
   };
 
-  // Keyboard: Space play/pause, ←/→ seek 5 s, ↑/↓ volume, Esc close the window.
+  // Keyboard: Space play/pause, ←/→ seek 5 s, ↑/↓ volume, L loop, Esc close the window.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const media = mediaRef.current;
+      wake();
       if (e.key === "Escape") {
         e.preventDefault();
         window.close();
@@ -63,6 +93,11 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
       if (e.key === " " || e.key === "Spacebar") {
         e.preventDefault();
         toggle();
+        return;
+      }
+      if (e.key === "l" || e.key === "L") {
+        e.preventDefault();
+        setLoop((v) => !v);
         return;
       }
       if (!media) return;
@@ -98,7 +133,12 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
   };
 
   return (
-    <div className={`mini-player ${kind}`}>
+    <div
+      className={`mini-player ${kind} ${uiVisible ? "" : "ui-hidden"}`}
+      onPointerEnter={wake}
+      onPointerMove={wake}
+      onPointerLeave={sleepUi}
+    >
       <div className="mini-bar">
         <span className="mini-title" title={name}>
           {kind === "video" ? "🎬" : "🎵"} {name}
@@ -173,6 +213,14 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
             </option>
           ))}
         </select>
+        <button
+          className={`mini-icon ${loop ? "active" : ""}`}
+          title={loop ? "ループ再生を解除 (L)" : "ループ再生 (L)"}
+          aria-pressed={loop}
+          onClick={() => setLoop((v) => !v)}
+        >
+          <Icon name="loop" size={13} />
+        </button>
       </div>
     </div>
   );

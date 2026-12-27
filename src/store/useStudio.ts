@@ -222,6 +222,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   sort: "name",
   order: "asc",
   sidebarWidth: 248,
+  sidebarOpen: true,
   previewWidth: 400,
   previewOpen: true,
   allowedRoots: [],

@@ -296,6 +296,7 @@ export function createMockApi(): StudioApi {
     sort: "name",
     order: "asc",
     sidebarWidth: 248,
+    sidebarOpen: true,
     previewWidth: 400,
     previewOpen: true,
     allowedRoots: [ROOT_PROJECTS, ROOT_ASSETS],

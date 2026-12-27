@@ -103,6 +103,14 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
+      <button
+        className="sidebar-collapse"
+        title="サイドバーをたたむ"
+        aria-label="サイドバーをたたむ"
+        onClick={() => void useStudio.getState().patchSettings({ sidebarOpen: false })}
+      >
+        <Icon name="collapse" size={13} />
+      </button>
       <div className="side-scroll">
         <Section
           title="ワークスペース"
