@@ -838,6 +838,17 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
 .mini-play:hover { background: #1e2330; border-color: #3d7ce6; }
 .mini-seek { flex: 1; min-width: 30px; }
 .mini-time { font-size: 10px; color: #c3cde0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mini-vol { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.mini-vol input { width: 46px; }
+.mini-icon {
+  width: 20px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 4px; background: transparent; color: #b7c0d0;
+}
+.mini-icon:hover { color: #fff; background: #1e2330; }
+.mini-speed {
+  padding: 1px 2px; font-size: 10px; background: #14181f; color: #e8ebf2;
+  border: 1px solid #2a3242; border-radius: 4px; flex: 0 0 auto;
+}
 
 /* ------------------------------------------------------------------ lightbox */
 .lightbox {

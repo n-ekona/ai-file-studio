@@ -14,12 +14,26 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [speed, setSpeed] = useState(1);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = name;
     document.documentElement.dataset.mini = "1";
   }, [name]);
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!media) return;
+    media.volume = volume;
+  }, [volume]);
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!media) return;
+    media.playbackRate = speed;
+  }, [speed]);
 
   const toggle = () => {
     const media = mediaRef.current;
@@ -30,6 +44,45 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
       media.pause();
     }
   };
+
+  const seekBy = (delta: number) => {
+    const media = mediaRef.current;
+    if (!media) return;
+    media.currentTime = Math.max(0, Math.min(media.duration || 0, media.currentTime + delta));
+  };
+
+  // Keyboard: Space play/pause, ←/→ seek 5 s, ↑/↓ volume, Esc close the window.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const media = mediaRef.current;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        window.close();
+        return;
+      }
+      if (e.key === " " || e.key === "Spacebar") {
+        e.preventDefault();
+        toggle();
+        return;
+      }
+      if (!media) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        seekBy(-5);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        seekBy(5);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setVolume((v) => Math.min(1, Math.round((v + 0.05) * 100) / 100));
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setVolume((v) => Math.max(0, Math.round((v - 0.05) * 100) / 100));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const common = {
     src: url,
@@ -50,12 +103,12 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
         <span className="mini-title" title={name}>
           {kind === "video" ? "🎬" : "🎵"} {name}
         </span>
-        <button className="mini-close" title="閉じる" onClick={() => window.close()}>
+        <button className="mini-close" title="閉じる (Esc)" onClick={() => window.close()}>
           <Icon name="x" size={13} />
         </button>
       </div>
 
-      <div className={`mini-stage ${kind}`} onClick={kind === "video" ? toggle : undefined}>
+      <div className={`mini-stage ${kind}`} onClick={toggle}>
         {kind === "video" ? (
           <video
             ref={mediaRef as React.RefObject<HTMLVideoElement>}
@@ -74,7 +127,7 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
       </div>
 
       <div className="mini-controls">
-        <button className="mini-play" onClick={toggle} title={playing ? "一時停止" : "再生"}>
+        <button className="mini-play" onClick={toggle} title={playing ? "一時停止 (Space)" : "再生 (Space)"}>
           <Icon name={playing ? "pause" : "play"} size={14} />
         </button>
         <span className="mini-time">{formatDuration(time)}</span>
@@ -91,6 +144,35 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
           }}
         />
         <span className="mini-time">{formatDuration(duration)}</span>
+        <div className="mini-vol" title="音量">
+          <button
+            className="mini-icon"
+            title={volume === 0 ? "ミュート解除" : "ミュート"}
+            onClick={() => setVolume((v) => (v === 0 ? 1 : 0))}
+          >
+            <Icon name="wifi" size={12} />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => setVolume(Number(e.target.value))}
+          />
+        </div>
+        <select
+          className="mini-speed"
+          value={speed}
+          title="再生速度"
+          onChange={(e) => setSpeed(Number(e.target.value))}
+        >
+          {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
+            <option key={r} value={r}>
+              {r}×
+            </option>
+          ))}
+        </select>
       </div>
     </div>
   );

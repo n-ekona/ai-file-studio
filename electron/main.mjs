@@ -685,11 +685,13 @@ function registerIpc() {
       miniPlayerWin.close();
       miniPlayerWin = null;
     }
+    const prev = miniPlayerBounds[kind];
     const win = new BrowserWindow({
-      width: kind === "video" ? 480 : 380,
-      height: kind === "video" ? 320 : 150,
-      minWidth: 280,
-      minHeight: kind === "video" ? 200 : 110,
+      width: prev?.width ?? (kind === "video" ? 480 : 400),
+      height: prev?.height ?? (kind === "video" ? 320 : 168),
+      ...(prev && prev.x !== undefined && prev.y !== undefined ? { x: prev.x, y: prev.y } : {}),
+      minWidth: 300,
+      minHeight: kind === "video" ? 200 : 120,
       title: path.basename(target),
       icon: appIconPath(),
       frame: false,
@@ -711,6 +713,13 @@ function registerIpc() {
       /* older Windows */
     }
     win.once("ready-to-show", () => win.show());
+    win.on("close", () => {
+      try {
+        if (!win.isDestroyed() && !win.isMinimized()) miniPlayerBounds[kind] = win.getBounds();
+      } catch {
+        /* keep the previous bounds */
+      }
+    });
     win.on("closed", () => {
       if (miniPlayerWin === win) miniPlayerWin = null;
     });
@@ -1564,6 +1573,8 @@ function appIconPath() {
 
 /** Always-on-top mini player window for video/audio (one at a time). */
 let miniPlayerWin = null;
+/** Last position/size of the mini player per kind, kept for this run. */
+const miniPlayerBounds = {};
 
 function createWindow() {
   const saved = readWindowState();

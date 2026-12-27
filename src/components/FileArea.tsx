@@ -470,6 +470,28 @@ function ContextMenu({
       <button onClick={run(() => (entry.isDir ? void store.openFolder(entry.path) : void api?.openPath(entry.path)))}>
         <Icon name="external" size={14} /> 開く
       </button>
+      {!entry.isDir ? (
+        <button
+          onClick={run(() => {
+            store.select(entry.path);
+            store.setRightTab("preview");
+            void store.patchSettings({ previewOpen: true });
+          })}
+        >
+          <Icon name="eye" size={14} /> プレビュー<span className="menu-key">Space</span>
+        </button>
+      ) : null}
+      {(entry.kind === "video" || entry.kind === "audio") && single && isDesktop ? (
+        <button
+          onClick={run(() =>
+            void api
+              ?.openMiniPlayer(entry.path, entry.kind as "video" | "audio")
+              .catch((err) => store.toast((err as Error).message, "error")),
+          )}
+        >
+          <Icon name="pip" size={14} /> ピクチャインピクチャで再生
+        </button>
+      ) : null}
       <button onClick={run(() => void api?.revealPath(entry.path))}>
         <Icon name="folder" size={14} /> エクスプローラーで表示
       </button>
