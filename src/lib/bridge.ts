@@ -115,7 +115,7 @@ export interface StudioApi {
   openPath(path: string): Promise<boolean>;
   createShortcut(paths: string[]): Promise<{ ok: boolean; path: string; target: string; error?: string }[]>;
   revealPath(path: string): Promise<boolean>;
-  readText(path: string): Promise<{ text: string; truncated: boolean; size: number }>;
+  readText(path: string, options?: { max?: number }): Promise<{ text: string; truncated: boolean; size: number }>;
   copyText(text: string): Promise<boolean>;
   /** Desktop wallpaper as a data URL (glass backdrop); null when unreadable. */
   wallpaper(): Promise<string | null>;

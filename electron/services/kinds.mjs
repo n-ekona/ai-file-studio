@@ -21,7 +21,7 @@ export const CODE_EXT = [
   "js", "mjs", "cjs", "jsx", "ts", "tsx", "json", "jsonc", "html", "htm", "css", "scss", "sass",
   "less", "py", "pyw", "c", "cc", "cpp", "cxx", "h", "hpp", "cs", "rs", "go", "java", "kt", "swift",
   "php", "rb", "lua", "sh", "bash", "ps1", "bat", "cmd", "sql", "yml", "yaml", "toml", "ini",
-  "xml", "glsl", "hlsl", "wgsl", "vue", "svelte", "dart",
+  "xml", "glsl", "hlsl", "wgsl", "vue", "svelte", "dart", "ipynb",
 ];
 export const ARCHIVE_EXT = ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "iso"];
 
@@ -60,7 +60,7 @@ const MIME = {
   mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac", aac: "audio/aac", m4a: "audio/mp4",
   ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", aiff: "audio/aiff", aif: "audio/aiff",
   wma: "audio/x-ms-wma", caf: "audio/x-caf", mid: "audio/midi", midi: "audio/midi",
-  pdf: "application/pdf", json: "application/json", txt: "text/plain", md: "text/markdown",
+  pdf: "application/pdf", json: "application/json", ipynb: "application/x-ipynb+json", txt: "text/plain", md: "text/markdown",
   markdown: "text/markdown", csv: "text/csv", html: "text/html", htm: "text/html", css: "text/css",
   js: "text/javascript", mjs: "text/javascript", ts: "text/plain", tsx: "text/plain", jsx: "text/plain",
   xml: "application/xml", yml: "text/plain", yaml: "text/plain", toml: "text/plain",
@@ -71,4 +71,4 @@ const MIME = {
 export const mimeOf = (name) => MIME[extOf(name)] || "application/octet-stream";
 
 export const isTextPreviewable = (kind, ext) =>
-  kind === "code" || kind === "document" || ["txt", "md", "markdown", "json", "csv", "log", "srt", "vtt", "html", "css"].includes(ext);
+  kind === "code" || kind === "document" || ["txt", "md", "markdown", "json", "csv", "log", "srt", "vtt", "html", "css", "ipynb"].includes(ext);

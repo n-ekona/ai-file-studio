@@ -339,6 +339,11 @@ const nativeExe = (() => {
   return "";
 })();
 
+/** Path of the Rust helper binary, or empty string when it is not available. */
+export function nativeCorePath() {
+  return nativeExe;
+}
+
 /** Walks a folder with the Rust helper. Resolves null when the helper is unavailable. */
 function nativeFolderSize(dir, limit, timeBudget) {
   if (!nativeExe) return Promise.resolve(null);
@@ -684,13 +689,16 @@ function decodeText(buf) {
   return new TextDecoder("utf-8").decode(buf);
 }
 
-export async function readTextFile(target) {
+export async function readTextFile(target, options = {}) {
+  // Notebooks embed base64 outputs and are often larger than 400 KB: callers can ask
+  // for a bigger cap. 64 MB is the hard limit so a giant file can never fill the RAM.
+  const max = Math.max(1, Math.min(Number(options?.max) || TEXT_MAX, 64 * 1024 * 1024));
   const stat = await fsp.stat(target);
-  if (stat.size > TEXT_MAX) {
+  if (stat.size > max) {
     const handle = await fsp.open(target, "r");
     try {
-      const buf = Buffer.alloc(TEXT_MAX);
-      await handle.read(buf, 0, TEXT_MAX, 0);
+      const buf = Buffer.alloc(max);
+      await handle.read(buf, 0, max, 0);
       const sample = buf.subarray(0, 4096);
       if (sample.includes(0)) throw new Error("バイナリファイルのためテキスト表示できません");
       return { text: decodeText(buf), truncated: true, size: stat.size };

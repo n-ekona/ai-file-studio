@@ -214,6 +214,42 @@ export async function clipAudioToFile({ ffmpeg, input, dest, start, end, onProgr
   return dest;
 }
 
+/**
+ * Rust helper (aifs-core compress-video): single-pass libx264 encode with progress
+ * reporting. Resolves null when the helper is unavailable or fails, so the caller
+ * can fall back to the JavaScript FFmpeg path.
+ */
+export function compressVideoNative({ nativeExe, ffmpeg, input, dest, targetMB, onProgress }) {
+  return new Promise((resolve) => {
+    if (!nativeExe) {
+      resolve(null);
+      return;
+    }
+    let child;
+    try {
+      child = spawn(nativeExe, ["compress-video", input, dest, String(targetMB), ffmpeg], {
+        windowsHide: true,
+      });
+    } catch {
+      resolve(null);
+      return;
+    }
+    let partial = "";
+    child.stdout.on("data", (buf) => {
+      partial += buf.toString();
+      const lines = partial.split(/\r?\n/);
+      partial = lines.pop() || "";
+      for (const line of lines) {
+        const m = /^PROGRESS (\d+)/.exec(line.trim());
+        if (m && onProgress) onProgress(Number(m[1]));
+      }
+    });
+    child.stderr.on("data", () => {});
+    child.on("error", () => resolve(null));
+    child.on("close", (code) => resolve(code === 0 ? { dest, native: true } : null));
+  });
+}
+
 export async function compressVideoToFile({ ffmpeg, input, dest, targetMB, onProgress }) {
   const info = await probeMedia(ffmpeg, input);
   if (!info.duration || !info.hasVideo) throw new Error("動画の長さを取得できませんでした");
@@ -221,68 +257,33 @@ export async function compressVideoToFile({ ffmpeg, input, dest, targetMB, onPro
   const audioKbps = info.hasAudio ? 128 : 0;
   const totalKbps = (targetBytes * 8) / 1000 / info.duration;
   const videoKbps = Math.max(120, Math.floor(totalKbps - audioKbps));
-  const logDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "aifs-media-"));
-  const logBase = path.join(logDir, "ffpass");
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
-  try {
-    await runFfmpeg(
-      ffmpeg,
-      [
-        ...progressOpts(),
-        "-i",
-        input,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-b:v",
-        `${videoKbps}k`,
-        "-pass",
-        "1",
-        "-passlogfile",
-        logBase,
-        "-an",
-        "-f",
-        "null",
-        "-",
-      ],
-      { duration: info.duration, base: 0, span: 45, onProgress },
-    );
-    await runFfmpeg(
-      ffmpeg,
-      [
-        ...progressOpts(),
-        "-i",
-        input,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-b:v",
-        `${videoKbps}k`,
-        "-maxrate",
-        `${Math.round(videoKbps * 1.5)}k`,
-        "-bufsize",
-        `${videoKbps * 2}k`,
-        "-pass",
-        "2",
-        "-passlogfile",
-        logBase,
-        "-pix_fmt",
-        "yuv420p",
-        ...(info.hasAudio ? ["-c:a", "aac", "-b:a", `${audioKbps}k`] : ["-an"]),
-        "-movflags",
-        "+faststart",
-        dest,
-      ],
-      { duration: info.duration, base: 45, span: 55, onProgress },
-    );
-    return dest;
-  } finally {
-    try {
-      await fs.promises.rm(logDir, { recursive: true, force: true });
-    } catch {
-      /* ignore */
-    }
-  }
+  // One pass with a bitrate cap: about half the time of a two-pass encode and
+  // still lands near the target size.
+  await runFfmpeg(
+    ffmpeg,
+    [
+      ...progressOpts(),
+      "-i",
+      input,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-b:v",
+      `${videoKbps}k`,
+      "-maxrate",
+      `${Math.round(videoKbps * 1.5)}k`,
+      "-bufsize",
+      `${videoKbps * 2}k`,
+      "-pix_fmt",
+      "yuv420p",
+      ...(info.hasAudio ? ["-c:a", "aac", "-b:a", `${audioKbps}k`] : ["-an"]),
+      "-movflags",
+      "+faststart",
+      dest,
+    ],
+    { duration: info.duration, base: 0, span: 100, onProgress },
+  );
+  return dest;
 }

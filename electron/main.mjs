@@ -16,7 +16,7 @@ import * as fsSvc from "./services/fs-service.mjs";
 import { addApps, listApps, removeApp, saveAppFolders, scanAppFolder } from "./services/apps-service.mjs";
 import { createAppIconResolver } from "./services/app-icons.mjs";
 import { mimeOf } from "./services/kinds.mjs";
-import { findFfmpeg, clipVideoToFile, clipAudioToFile, compressVideoToFile } from "./services/media-tools.mjs";
+import { findFfmpeg, clipVideoToFile, clipAudioToFile, compressVideoToFile, compressVideoNative } from "./services/media-tools.mjs";
 import { ThumbnailService } from "./services/thumbnails.mjs";
 import { scanRoot } from "./services/indexer.mjs";
 import { makeCredentialStore, readSettings, writeSettings, newId, DEFAULT_SETTINGS } from "./services/settings.mjs";
@@ -590,13 +590,19 @@ function registerIpc() {
     const dest = String(args?.dest || "");
     if (!input || !dest) throw new Error("invalid compress request");
     if (!fs.existsSync(input)) throw new Error("元の動画が見つかりません");
-    return compressVideoToFile({
+    const targetMB = Number(args?.targetMB) || 10;
+    const onProgress = (p) => send("media:progress", { percent: Math.round(p), msg: `圧縮中… ${Math.round(p)}%` });
+    // Rust helper first: single-pass encode (about a quarter faster than two-pass).
+    const native = await compressVideoNative({
+      nativeExe: fsSvc.nativeCorePath(),
       ffmpeg,
       input,
       dest,
-      targetMB: Number(args?.targetMB) || 10,
-      onProgress: (p) => send("media:progress", { percent: Math.round(p), msg: `圧縮中… ${Math.round(p)}%` }),
+      targetMB,
+      onProgress,
     });
+    if (native) return dest;
+    return compressVideoToFile({ ffmpeg, input, dest, targetMB, onProgress });
   });
   handle("fs:compressZip", async (args) => {
     const paths = Array.isArray(args?.paths) ? args.paths : [];
@@ -851,7 +857,7 @@ function registerIpc() {
       /* drag start is best-effort */
     }
   });
-  handle("fs:readText", async (args) => fsSvc.readTextFile(args.path));
+  handle("fs:readText", async (args) => fsSvc.readTextFile(args.path, { max: args?.max }));
   // A manual reload must bypass the short-lived name/stat caches, otherwise an edited
   // file keeps its old timestamp (and its old thumbnail) for up to a minute.
   const appIconCache = new Map();

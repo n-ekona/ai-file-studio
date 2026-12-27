@@ -8,6 +8,7 @@ import { Icon, KIND_GLYPH } from "./icons";
 import { isDesktop } from "../lib/bridge";
 import { computeSpectrogram, decodePeaks, probeVideo } from "../lib/media";
 import { clipAudio, clipVideo, compressVideo, suggestedExt } from "../lib/mediaClip";
+import { NotebookPreview } from "./NotebookPreview";
 
 function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
@@ -922,7 +923,8 @@ export function PreviewPanel() {
             <div className="media-error">PDFプレビューはデスクトップ版で利用できます</div>
           )
         ) : null}
-        {["code", "document"].includes(entry.kind) && entry.ext !== "pdf" ? <TextPreview entry={entry} /> : null}
+        {entry.ext === "ipynb" ? <NotebookPreview entry={entry} /> : null}
+        {["code", "document"].includes(entry.kind) && entry.ext !== "pdf" && entry.ext !== "ipynb" ? <TextPreview entry={entry} /> : null}
         {entry.isDir || ["other", "archive"].includes(entry.kind) ? (
           <div className="generic-preview">
             <div className="generic-glyph" style={{ color: KIND_COLOR[entry.kind] }}>
