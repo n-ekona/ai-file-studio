@@ -277,7 +277,7 @@ export default function App() {
     const onMove = (e: MouseEvent) => {
       if (!drag.current) return;
       if (drag.current === "left") setLeftW(clamp(e.clientX, 180, 420));
-      else setRightW(clamp(window.innerWidth - e.clientX, 260, 720));
+      else setRightW(clamp(window.innerWidth - e.clientX, 260, Math.max(720, Math.round(window.innerWidth * 0.7))));
     };
     const onUp = () => {
       if (!drag.current) return;
@@ -479,7 +479,7 @@ export default function App() {
   const showLeft = settings.sidebarOpen !== false;
   const showRight = settings.previewOpen && vw >= 900;
   const effLeft = Math.min(leftW, Math.max(180, Math.round(vw * 0.3)));
-  const effRight = Math.min(rightW, Math.max(280, vw - (showLeft ? effLeft : 0) - 340));
+  const effRight = Math.min(rightW, Math.max(280, vw - (showLeft ? effLeft : 0) - 200));
 
   if (!ready) {
     return (
