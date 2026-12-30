@@ -60,11 +60,61 @@ export function clearCaches() {
   renderedCache.clear();
 }
 
+async function nativeListDir(dir) {
+  if (!nativeExe) return null;
+  return new Promise((resolve) => {
+    execFile(
+      nativeExe,
+      ["list", dir],
+      { windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err) return resolve(null);
+        const names = [];
+        for (const line of String(stdout).split(/\r?\n/)) {
+          const text = line.trim();
+          if (!text) continue;
+          let obj;
+          try {
+            obj = JSON.parse(text);
+          } catch {
+            return resolve(null); // malformed output: fall back to JS readdir
+          }
+          if (typeof obj?.name !== "string") continue;
+          names.push({
+            name: obj.name,
+            isDir: !!obj.isDir,
+            size: Number.isFinite(obj.size) ? obj.size : 0,
+            mtime: Number.isFinite(obj.mtime) ? obj.mtime : 0,
+            ctime: Number.isFinite(obj.ctime) ? obj.ctime : 0,
+          });
+        }
+        // An empty folder and a failed enumeration both yield no lines; tell them
+        // apart by checking the directory still exists.
+        if (!names.length) {
+          try {
+            if (!fs.statSync(dir).isDirectory()) return resolve(null);
+          } catch {
+            return resolve(null);
+          }
+        }
+        resolve(names);
+      },
+    );
+  });
+}
+
 async function readNames(dir) {
   const hit = nameCache.get(dir);
   if (hit && Date.now() - hit.at < NAME_TTL) return hit.names;
-  const dirents = await fsp.readdir(dir, { withFileTypes: true });
-  const names = dirents.map((d) => ({ name: d.name, isDir: d.isDirectory() }));
+  // Prefer the Rust helper: on Windows its directory enumeration already carries
+  // size/mtime/ctime, so a NAS folder needs one round trip instead of one per file.
+  const native = await nativeListDir(dir);
+  const names = native
+    ? native
+    : await (async () => {
+        const dirents = await fsp.readdir(dir, { withFileTypes: true });
+        return dirents.map((d) => ({ name: d.name, isDir: d.isDirectory() }));
+      })();
   capSet(nameCache, dir, { at: Date.now(), names, v: ++nameSeq }, NAME_CACHE_MAX);
   return names;
 }
@@ -166,6 +216,21 @@ function friendlyFsError(err, target) {
   return e;
 }
 
+/** Build a full FileEntry-like row from metadata the Rust helper already returned. */
+function metaEntry(dir, n) {
+  return {
+    path: path.join(dir, n.name),
+    name: n.name,
+    ext: n.isDir ? "" : extOf(n.name),
+    isDir: n.isDir,
+    kind: kindOf(n.name, n.isDir),
+    size: n.isDir ? 0 : n.size || 0,
+    mtime: n.mtime || 0,
+    ctime: n.ctime || 0,
+    readonly: false,
+  };
+}
+
 /** Paged directory listing with lazy metadata — the core of "100k files without freezing". */
 export async function listFolder(dir, opts = {}) {
   const { offset = 0, limit = 300, sort = "name", order = "asc" } = opts;
@@ -182,19 +247,42 @@ export async function listFolder(dir, opts = {}) {
   const version = nameCache.get(target)?.v ?? 0;
   const cached = renderedCache.get(sortKey);
   let rendered;
+  const hasMeta = (n) => n && Number.isFinite(n.mtime);
+  const allMeta = names.length > 0 && names.every(hasMeta);
   if (cached && cached.v === version) {
     rendered = cached.rendered;
   } else {
     if (sort === "date" || sort === "size") {
-      // These sorts need metadata for the whole folder; the stat cache keeps repeats cheap.
-      rendered = sortEntries(await statAll(target, names), sort, order);
+      // These sorts need metadata for the whole folder. When the Rust helper already
+      // returned it (one enumeration), skip the per-file stat pass entirely.
+      if (allMeta) {
+        rendered = sortEntries(
+          names.map((n) => metaEntry(target, n)),
+          sort,
+          order,
+        );
+      } else {
+        // These sorts need metadata for the whole folder; the stat cache keeps repeats cheap.
+        rendered = sortEntries(await statAll(target, names), sort, order);
+      }
     } else {
-      rendered = names.map((n) => ({
-        name: n.name,
-        isDir: n.isDir,
-        ext: n.isDir ? "" : extOf(n.name),
-        kind: kindOf(n.name, n.isDir),
-      }));
+      rendered = names.map((n) => {
+        const base = {
+          name: n.name,
+          isDir: n.isDir,
+          ext: n.isDir ? "" : extOf(n.name),
+          kind: kindOf(n.name, n.isDir),
+        };
+        // Carry metadata through so the visible page needs no extra stat calls.
+        if (hasMeta(n)) {
+          base.path = path.join(target, n.name);
+          base.size = n.isDir ? 0 : n.size || 0;
+          base.mtime = n.mtime || 0;
+          base.ctime = n.ctime || 0;
+          base.readonly = false;
+        }
+        return base;
+      });
       const dir = order === "asc" ? 1 : -1;
       rendered.sort((a, b) => {
         if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;

@@ -425,9 +425,52 @@ fn compress_video(
     })
 }
 
+/// List one folder and print one JSON object per entry, including the metadata that
+/// Windows already returns with the directory enumeration (size, mtime, ctime).
+/// On a network drive this avoids one round trip per file.
+fn list_dir(target: &Path) -> i32 {
+    let entries = match fs::read_dir(target) {
+        Ok(e) => e,
+        Err(_) => return 1,
+    };
+    let stdout = std::io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let file_type = match entry.file_type() {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        let is_dir = file_type.is_dir();
+        let mut size: u64 = 0;
+        let mut mtime: u64 = 0;
+        let mut ctime: u64 = 0;
+        if let Ok(meta) = entry.metadata() {
+            size = meta.len();
+            mtime = system_time_ms(meta.modified());
+            ctime = match meta.created() {
+                Ok(v) => system_time_ms(Ok(v)),
+                Err(_) => mtime,
+            };
+        }
+        let _ = writeln!(
+            out,
+            "{{\"name\":\"{}\",\"isDir\":{},\"size\":{},\"mtime\":{},\"ctime\":{}}}",
+            json_escape(&name),
+            is_dir,
+            size,
+            mtime,
+            ctime
+        );
+    }
+    let _ = out.flush();
+    0
+}
+
 fn usage() -> ! {
     eprintln!("usage: aifs-core folder-size <path> [limit_files] [time_budget_ms]");
     eprintln!("       aifs-core scan <root> [max_files] [max_depth]");
+    eprintln!("       aifs-core list <dir>");
     eprintln!("       aifs-core compress-video <input> <dest> <target_mb> [ffmpeg_path]");
     std::process::exit(2);
 }
@@ -461,6 +504,10 @@ fn main() {
             let max_files: u64 = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(200_000);
             let max_depth: usize = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(24);
             scan_folder(&root, max_files, max_depth);
+        }
+        "list" => {
+            let target = PathBuf::from(&args[1]);
+            std::process::exit(list_dir(&target));
         }
         "compress-video" => {
             if args.len() < 4 {
