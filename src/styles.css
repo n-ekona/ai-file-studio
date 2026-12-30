@@ -822,7 +822,11 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
 .mini-count {
   flex: 0 0 auto; font-size: 10px; color: #8f9bb0; white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  padding: 2px 5px; border: 0; border-radius: 4px; background: transparent;
+  -webkit-app-region: no-drag;
 }
+.mini-count:hover { color: #fff; background: #1e2330; }
+.mini-count.active { color: #cdd8ff; background: rgba(124, 156, 255, 0.16); }
 .mini-close {
   width: 22px; height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
   border: 0; border-radius: 5px; background: transparent; color: #b7c0d0; -webkit-app-region: no-drag;
@@ -866,6 +870,20 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
   padding: 1px 2px; font-size: 10px; background: #14181f; color: #e8ebf2;
   border: 1px solid #2a3242; border-radius: 4px; flex: 0 0 auto;
 }
+.mini-playlist {
+  flex: 0 0 auto; max-height: 42%; min-height: 0; display: flex; flex-direction: column;
+  background: #0e1116; border-top: 1px solid #242a36; overflow: hidden;
+  transition: opacity 0.18s ease;
+}
+.mini-playlist-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 3px 0; }
+.mini-playlist-item {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px;
+  background: none; border: 0; color: #b7c0d0; font-size: 11px; text-align: left; cursor: pointer;
+}
+.mini-playlist-item:hover { background: #1a1f29; color: #fff; }
+.mini-playlist-item.active { background: rgba(124, 156, 255, 0.18); color: #cdd8ff; }
+.mini-playlist-kind { flex: 0 0 auto; font-size: 10px; }
+.mini-playlist-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ------------------------------------------------------------------ lightbox */
 .lightbox {
@@ -1954,6 +1972,7 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
 .mini-player.ui-hidden { cursor: none; }
 .mini-player.ui-hidden .mini-bar { opacity: 0; transform: translateY(-100%); pointer-events: none; }
 .mini-player.ui-hidden .mini-controls { opacity: 0; transform: translateY(100%); pointer-events: none; }
+.mini-player.ui-hidden .mini-playlist { opacity: 0; pointer-events: none; }
 
 /* ------------------------------------------------------------------ preview rename */
 .preview-name { cursor: text; }
@@ -1986,6 +2005,46 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
 .media-playlist-kind { flex: 0 0 auto; }
 .media-playlist-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-btn.active, .btn.ghost.active { color: #cdd8ff; background: rgba(124, 156, 255, 0.16); }
+
+/* Liquid glass: preview playlist, clip/compress tools and media facts. */
+[data-theme="glass"] .media-playlist,
+[data-theme="glass"] .media-tools {
+  background-color: rgba(255, 255, 255, calc((0.05 + var(--glass-haze) * 0.20) * var(--glass-veil)));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.42 * var(--glass-veil))), rgba(255, 255, 255, calc(0.03 * var(--glass-veil))));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 16px;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.3)),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 0.22));
+  backdrop-filter: blur(16px) saturate(160%) brightness(calc(var(--glass-bright) - 0.06));
+  -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(calc(var(--glass-bright) - 0.06));
+}
+[data-theme="glass"] .media-playlist { margin: 8px 8px 4px; }
+[data-theme="glass"] .media-tools { margin: 10px 8px 4px; padding: 10px; gap: 8px; }
+[data-theme="glass"] .media-playlist-head { border-bottom-color: rgba(255, 255, 255, 0.14); }
+[data-theme="glass"] .media-playlist-list { border-top: 0; }
+[data-theme="glass"] .media-playlist-item { color: var(--text-2); }
+[data-theme="glass"] .media-playlist-item:hover { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
+[data-theme="glass"] .media-playlist-item.active {
+  background-color: rgba(10, 132, 255, 0.46);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04));
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-shine) * 1.2)),
+    inset 2px 0 0 #64d2ff;
+}
+[data-theme="glass"] .media-tool-row label { color: var(--text-2); opacity: 1; }
+[data-theme="glass"] .media-tool-progress { color: var(--text-2); opacity: 1; }
+[data-theme="glass"] .media-facts {
+  background-color: rgba(255, 255, 255, calc((0.04 + var(--glass-haze) * 0.12) * var(--glass-veil)));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-shine) * 0.24 * var(--glass-veil))), rgba(255, 255, 255, calc(0.02 * var(--glass-veil))));
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--muted);
+}
+[data-theme="glass"] .audio-wrap { background: transparent; }
+[data-theme="glass"] .audio-controls select,
+[data-theme="glass"] .video-controls select { background-color: rgba(255, 255, 255, 0.10); }
 
 /* ------------------------------------------------------------------ MIDI falling score */
 .midi-wrap { display: flex; flex-direction: column; gap: 8px; }

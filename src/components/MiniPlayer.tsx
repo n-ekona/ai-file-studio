@@ -18,12 +18,16 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
   const index = list.indexOf(current);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(false);
+  playingRef.current = playing;
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
   const [loop, setLoop] = useState(false);
   const [uiVisible, setUiVisible] = useState(true);
+  const [showList, setShowList] = useState(false);
+  const activeItemRef = useRef<HTMLButtonElement | null>(null);
   const hideTimer = useRef<number | null>(null);
   const specRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -95,12 +99,20 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     }
     const data = new Uint8Array(128);
     let raf = 0;
+    let lastW = 0;
+    let lastH = 0;
+    let wasPlaying = false;
     const draw = () => {
       const canvas = specRef.current;
       if (canvas) {
         const dpr = window.devicePixelRatio || 1;
         const w = canvas.clientWidth || 300;
         const h = canvas.clientHeight || 100;
+        // While paused the bars are a static frame: skip the repaint until play or resize.
+        if (playingRef.current || wasPlaying || w !== lastW || h !== lastH) {
+        lastW = w;
+        lastH = h;
+        wasPlaying = playingRef.current;
         if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
           canvas.width = Math.round(w * dpr);
           canvas.height = Math.round(h * dpr);
@@ -123,7 +135,7 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
             const bh = Math.max(2, v * (h - 14));
             const x = i * gap + (gap - barW) / 2;
             g.fillStyle = grad;
-            g.globalAlpha = playing ? 1 : 0.55;
+            g.globalAlpha = playingRef.current ? 1 : 0.55;
             g.beginPath();
             const r = Math.min(barW / 2, 3);
             const y = h - bh;
@@ -143,6 +155,7 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
             }
           }
           g.globalAlpha = 1;
+        }
         }
       }
       raf = requestAnimationFrame(draw);
@@ -201,6 +214,16 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
     hideTimer.current = null;
     setUiVisible(false);
+  };
+
+  // Keep the playing item visible in the playlist panel.
+  useEffect(() => {
+    if (showList) activeItemRef.current?.scrollIntoView({ block: "nearest" });
+  }, [showList, current]);
+
+  const pick = (next: string) => {
+    wake();
+    if (next !== current) setCurrent(next);
   };
 
   const toggle = () => {
@@ -306,9 +329,16 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
           {kind === "video" ? "🎬" : "🎵"} {name}
         </span>
         {list.length > 1 ? (
-          <span className="mini-count" title="プレイリスト">
+          <button
+            className={`mini-count ${showList ? "active" : ""}`}
+            title={showList ? "プレイリストを閉じる" : "プレイリストを表示"}
+            onClick={() => {
+              wake();
+              setShowList((v) => !v);
+            }}
+          >
             {Math.max(1, index + 1)} / {list.length}
-          </span>
+          </button>
         ) : null}
         <button className="mini-close" title="閉じる (Esc)" onClick={() => window.close()}>
           <Icon name="x" size={13} />
@@ -337,6 +367,25 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
         {error ? <div className="mini-error">{error}</div> : null}
       </div>
 
+      {showList && list.length > 1 ? (
+        <div className="mini-playlist">
+          <div className="mini-playlist-list">
+            {list.map((p) => (
+              <button
+                key={p}
+                ref={p === current ? activeItemRef : undefined}
+                className={`mini-playlist-item ${p === current ? "active" : ""}`}
+                title={p}
+                onClick={() => pick(p)}
+              >
+                <span className="mini-playlist-kind">{kind === "video" ? "🎬" : "🎵"}</span>
+                <span className="mini-playlist-name">{p.split(/[\\/]/).pop() || p}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="mini-controls">
         {list.length > 1 ? (
           <button className="mini-icon" title="前へ (P)" onClick={() => go(-1)}>
@@ -349,6 +398,19 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
         {list.length > 1 ? (
           <button className="mini-icon" title="次へ (N)" onClick={() => go(1)}>
             <Icon name="forward" size={13} />
+          </button>
+        ) : null}
+        {list.length > 1 ? (
+          <button
+            className={`mini-icon ${showList ? "active" : ""}`}
+            title={showList ? "プレイリストを閉じる" : "プレイリストを表示"}
+            aria-pressed={showList}
+            onClick={() => {
+              wake();
+              setShowList((v) => !v);
+            }}
+          >
+            <Icon name="list" size={13} />
           </button>
         ) : null}
         <span className="mini-time">{formatDuration(time)}</span>

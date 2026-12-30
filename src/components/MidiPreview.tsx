@@ -200,6 +200,7 @@ export function MidiPreview({
   const nextNoteRef = useRef(0);
   const lastTsRef = useRef(0);
   const uiTickRef = useRef(0);
+  const dirtyRef = useRef(true);
   const ctxRef = useRef<AudioContext | null>(null);
   const oscsRef = useRef<Set<OscillatorNode>>(new Set());
   const autoPlayRef = useRef(autoPlay);
@@ -396,6 +397,9 @@ export function MidiPreview({
   useEffect(() => {
     if (!parsed) return;
     let raf = 0;
+    let lastW = 0;
+    let lastH = 0;
+    dirtyRef.current = true;
     lastTsRef.current = performance.now();
     const schedule = () => {
       const ctx = ctxRef.current;
@@ -437,6 +441,7 @@ export function MidiPreview({
             t = parsed.duration;
             playingRef.current = false;
             setPlaying(false);
+            setTime(t);
             stopAll();
             const pl = playlistRef.current;
             const current = entryRef.current;
@@ -450,8 +455,18 @@ export function MidiPreview({
         timeRef.current = t;
         if (playingRef.current) schedule();
       }
-      draw(timeRef.current);
-      if (now - uiTickRef.current > 100) {
+      // Repaint only while playing, after a seek/state change, or when the canvas resized.
+      const canvas = canvasRef.current;
+      const w = canvas?.clientWidth || 0;
+      const h = canvas?.clientHeight || 0;
+      const resized = w !== lastW || h !== lastH;
+      if (playingRef.current || dirtyRef.current || resized) {
+        lastW = w;
+        lastH = h;
+        dirtyRef.current = false;
+        draw(timeRef.current);
+      }
+      if (playingRef.current && now - uiTickRef.current > 100) {
         uiTickRef.current = now;
         setTime(timeRef.current);
       }
@@ -506,6 +521,7 @@ export function MidiPreview({
   const seek = (v: number) => {
     stopAll();
     timeRef.current = v;
+    dirtyRef.current = true;
     setTime(v);
     if (parsed) nextNoteRef.current = lowerBound(parsed.notes, v);
     lastTsRef.current = performance.now();

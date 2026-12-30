@@ -452,6 +452,10 @@ function AudioPreview({
   const [clipEnd, setClipEnd] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // Latest playhead time for the canvas loop (kept in a ref so the loop does not
+  // restart on every timeupdate event).
+  const timeRef = useRef(0);
+  timeRef.current = time;
 
   useEffect(() => {
     let alive = true;
@@ -482,14 +486,19 @@ function AudioPreview({
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+      // Resizing the backing store clears the canvas, so only do it when it changed.
+      const bw = Math.round(w * dpr);
+      const bh = Math.round(h * dpr);
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw;
+        canvas.height = bh;
+      }
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const peaks = decoded.peaks;
-      const progress = decoded.duration ? time / decoded.duration : 0;
+      const progress = decoded.duration ? timeRef.current / decoded.duration : 0;
       const mid = h / 2;
       for (let x = 0; x < w; x++) {
         const i = Math.floor((x / w) * peaks.length);
@@ -510,7 +519,7 @@ function AudioPreview({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [decoded, time, playing]);
+  }, [decoded, playing]);
 
   // Spectrogram
   useEffect(() => {
