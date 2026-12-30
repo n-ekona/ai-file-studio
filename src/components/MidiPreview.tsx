@@ -3,6 +3,7 @@ import { useStudio } from "../store/useStudio";
 import type { FileEntry } from "../lib/types";
 import { formatDuration } from "../lib/format";
 import { Icon } from "./icons";
+import { MediaPlaylist } from "./MediaPlaylist";
 
 interface MidiNote {
   midi: number;
@@ -171,13 +172,24 @@ function parseMidi(buf: ArrayBuffer): ParsedMidi {
 
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 
-export function MidiPreview({ entry }: { entry: FileEntry }) {
+export function MidiPreview({
+  entry,
+  playlist,
+  onPlayEntry,
+  autoPlay,
+}: {
+  entry: FileEntry;
+  playlist: FileEntry[];
+  onPlayEntry: (path: string) => void;
+  autoPlay: boolean;
+}) {
   const api = useStudio((s) => s.api)!;
   const url = api.fileUrl(entry.path);
   const [parsed, setParsed] = useState<ParsedMidi | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
+  const [showPlaylist, setShowPlaylist] = useState(true);
   const [time, setTime] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -190,6 +202,14 @@ export function MidiPreview({ entry }: { entry: FileEntry }) {
   const uiTickRef = useRef(0);
   const ctxRef = useRef<AudioContext | null>(null);
   const oscsRef = useRef<Set<OscillatorNode>>(new Set());
+  const autoPlayRef = useRef(autoPlay);
+  autoPlayRef.current = autoPlay;
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
+  const playlistRef = useRef(playlist);
+  playlistRef.current = playlist;
+  const onPlayEntryRef = useRef(onPlayEntry);
+  onPlayEntryRef.current = onPlayEntry;
 
   useEffect(() => {
     loopRef.current = loop;
@@ -203,6 +223,7 @@ export function MidiPreview({ entry }: { entry: FileEntry }) {
     playingRef.current = false;
     timeRef.current = 0;
     setTime(0);
+    nextNoteRef.current = 0;
     stopAll();
     fetch(url)
       .then((res) => {
@@ -213,6 +234,13 @@ export function MidiPreview({ entry }: { entry: FileEntry }) {
         if (!alive) return;
         const p = parseMidi(buf);
         if (!p.notes.length) throw new Error("再生できる音符がありません");
+        if (autoPlayRef.current) {
+          ensureCtx();
+          nextNoteRef.current = 0;
+          lastTsRef.current = performance.now();
+          playingRef.current = true;
+          setPlaying(true);
+        }
         setParsed(p);
       })
       .catch((err) => {
@@ -318,27 +346,31 @@ export function MidiPreview({ entry }: { entry: FileEntry }) {
       ctx.stroke();
     }
 
-    // Falling notes (from the top toward the hit line at the bottom).
+    // Falling notes: each note falls from the top toward the hit line at the bottom.
+    // A note spans from its end time (upper edge) to its start time (lower edge).
     for (const n of parsed.notes) {
-      const yTop = hitY - (n.start - t) * pps;
-      const yBottom = hitY - (n.end - t) * pps;
-      if (yBottom < -20) continue;
-      if (yTop > hitY + 4) break; // sorted by start: the rest are further in the past
-      const top = Math.min(yTop, hitY);
-      const bottom = Math.min(Math.max(yBottom, yTop + 4), hitY);
+      const yStart = hitY - (n.start - t) * pps;
+      const yEnd = hitY - (n.end - t) * pps;
+      if (yStart < -16) break; // start is above the screen: the rest start even later
+      if (yEnd > hitY + 8) continue; // ended below the hit line (in the past)
+      const bottom = Math.min(hitY, yStart);
+      const top = Math.max(-4, yEnd);
       const height = Math.max(3, bottom - top);
       const active = n.start <= t && t < n.end;
       const hue = (n.ch * 67 + 205) % 360;
+      const nx = xOf(n.midi) + 0.7;
+      const nw = Math.max(2, colW - 1.4);
       ctx.fillStyle = active
         ? `hsla(${hue}, 95%, 72%, 0.98)`
         : `hsla(${hue}, 85%, 62%, 0.86)`;
-      ctx.fillRect(xOf(n.midi) + 0.7, top, Math.max(2, colW - 1.4), height);
       if (active) {
         ctx.save();
         ctx.shadowColor = `hsla(${hue}, 95%, 65%, 0.9)`;
         ctx.shadowBlur = 10;
-        ctx.fillRect(xOf(n.midi) + 0.7, top, Math.max(2, colW - 1.4), height);
+        ctx.fillRect(nx, bottom - height, nw, height);
         ctx.restore();
+      } else {
+        ctx.fillRect(nx, bottom - height, nw, height);
       }
     }
 
@@ -406,6 +438,13 @@ export function MidiPreview({ entry }: { entry: FileEntry }) {
             playingRef.current = false;
             setPlaying(false);
             stopAll();
+            const pl = playlistRef.current;
+            const current = entryRef.current;
+            const i = pl.findIndex((p) => p.path === current.path);
+            const next = pl[(i + 1) % pl.length];
+            if (pl.length > 1 && i >= 0 && next && next.path !== current.path) {
+              onPlayEntryRef.current(next.path);
+            }
           }
         }
         timeRef.current = t;
@@ -515,7 +554,17 @@ export function MidiPreview({ entry }: { entry: FileEntry }) {
         >
           <Icon name="loop" size={13} /> ループ
         </button>
+        <button
+          className={`btn ghost small ${showPlaylist ? "active" : ""}`}
+          onClick={() => setShowPlaylist((v) => !v)}
+          title="プレイリスト"
+        >
+          プレイリスト
+        </button>
       </div>
+      {showPlaylist ? (
+        <MediaPlaylist playlist={playlist} currentPath={entry.path} onPick={onPlayEntry} />
+      ) : null}
       {facts ? (
         <div className="media-facts">
           <span>音符 {facts.count}</span>

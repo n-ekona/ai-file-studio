@@ -103,9 +103,11 @@ export interface StudioApi {
   compressZip(paths: string[], dest?: string): Promise<string | null>;
   /** Extract an archive beside itself. Returns the new folder path. */
   extractArchive(path: string): Promise<{ path: string; tool?: string }>;
-  /** Open a small always-on-top video/audio player window. */
-  openMiniPlayer(path: string, kind: "video" | "audio"): Promise<boolean>;
+  /** Open a small always-on-top video/audio player window. `playlist` holds the folder's paths. */
+  openMiniPlayer(path: string, kind: "video" | "audio", playlist?: string[]): Promise<boolean>;
   closeMiniPlayer(): Promise<boolean>;
+  /** Playlist of the open mini player window (same folder, same media kind). */
+  pipPlaylist?(): Promise<string[]>;
   mkdir(parent: string, name: string): Promise<string>;
   saveDropped(destDir: string, name: string, data: string): Promise<string>;
   rename(path: string, newName: string): Promise<string>;

@@ -10,6 +10,7 @@ import { decodePeaks, probeVideo } from "../lib/media";
 import { clipAudio, clipVideo, compressVideo, suggestedExt } from "../lib/mediaClip";
 import { NotebookPreview } from "./NotebookPreview";
 import { MidiPreview } from "./MidiPreview";
+import { MediaPlaylist } from "./MediaPlaylist";
 
 function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
@@ -134,61 +135,6 @@ function ShellImagePreview({ entry }: { entry: FileEntry }) {
   );
 }
 
-// ------------------------------------------------------------------ playlist
-function MediaPlaylist({
-  playlist,
-  currentPath,
-  onPick,
-}: {
-  playlist: FileEntry[];
-  currentPath: string;
-  onPick: (path: string) => void;
-}) {
-  const index = playlist.findIndex((e) => e.path === currentPath);
-  const prev = playlist[(index - 1 + playlist.length) % playlist.length];
-  const next = playlist[(index + 1) % playlist.length];
-  return (
-    <div className="media-playlist">
-      <div className="media-playlist-head">
-        <strong>プレイリスト</strong>
-        <span className="muted small">
-          {playlist.length ? `${index + 1} / ${playlist.length}` : "0 / 0"}
-        </span>
-        <span className="spacer" />
-        <button
-          className="icon-btn"
-          title="前へ"
-          disabled={playlist.length < 2}
-          onClick={() => prev && onPick(prev.path)}
-        >
-          <Icon name="back" size={13} />
-        </button>
-        <button
-          className="icon-btn"
-          title="次へ"
-          disabled={playlist.length < 2}
-          onClick={() => next && onPick(next.path)}
-        >
-          <Icon name="forward" size={13} />
-        </button>
-      </div>
-      <div className="media-playlist-list">
-        {playlist.map((e) => (
-          <button
-            key={e.path}
-            className={`media-playlist-item ${e.path === currentPath ? "active" : ""}`}
-            title={e.path}
-            onClick={() => onPick(e.path)}
-          >
-            <span className="media-playlist-kind">{e.kind === "video" ? "🎬" : "🎵"}</span>
-            <span className="media-playlist-name">{e.name}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ video
 function VideoPreview({
   entry,
@@ -217,7 +163,26 @@ function VideoPreview({
   const [fps, setFps] = useState<number | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [poster, setPoster] = useState<string | null>(null);
   const url = api.fileUrl(entry.path);
+
+  // The poster (Windows thumbnail) covers the first frame until the video paints.
+  // Without it Chromium can show a black box while paused or while the first frame loads.
+  useEffect(() => {
+    let alive = true;
+    setPoster(null);
+    api
+      .thumb(entry.path, { mtime: entry.mtime, size: entry.size, px: 720 })
+      .then((r) => {
+        if (alive) setPoster(api.fileUrl(r.path));
+      })
+      .catch(() => {
+        /* no poster: the video element still works on its own */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api, entry.path, entry.mtime, entry.size]);
 
   useEffect(() => {
     setError(null);
@@ -262,8 +227,11 @@ function VideoPreview({
   return (
     <div className="video-wrap">
       <video
+        key={entry.path}
         ref={ref}
         src={url}
+        poster={poster ?? undefined}
+        preload="auto"
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration || 0);
           setClipEnd(e.currentTarget.duration || 0);
@@ -342,7 +310,13 @@ function VideoPreview({
           title="ピクチャインピクチャ（小窓で再生）"
           disabled={!isDesktop}
           onClick={() =>
-            void api.openMiniPlayer(entry.path, "video").catch((e) => setError((e as Error).message))
+            void api
+              .openMiniPlayer(
+                entry.path,
+                "video",
+                playlist.filter((p) => p.kind === "video").map((p) => p.path),
+              )
+              .catch((e) => setError((e as Error).message))
           }
         >
           <Icon name="pip" size={14} />
@@ -638,7 +612,15 @@ function AudioPreview({
           title="ピクチャインピクチャ（小窓で再生）"
           disabled={!isDesktop}
           onClick={() =>
-            void api.openMiniPlayer(entry.path, "audio").catch((e) => setError((e as Error).message))
+            void api
+              .openMiniPlayer(
+                entry.path,
+                "audio",
+                playlist
+                  .filter((p) => p.kind === "audio" && p.ext !== "mid" && p.ext !== "midi")
+                  .map((p) => p.path),
+              )
+              .catch((e) => setError((e as Error).message))
           }
         >
           <Icon name="pip" size={13} /> 小窓で再生
@@ -976,14 +958,9 @@ export function PreviewPanel() {
     return path ? listing.entries.find((e) => e.path === path) || null : null;
   }, [selection, listing.entries]);
 
-  // Video and audio files in the same folder make a playlist (MIDI uses its own view).
+  // Video, audio and MIDI files in the same folder make one playlist.
   const mediaPlaylist = useMemo(
-    () =>
-      listing.entries.filter(
-        (e) =>
-          !e.isDir &&
-          (e.kind === "video" || (e.kind === "audio" && e.ext !== "mid" && e.ext !== "midi")),
-      ),
+    () => listing.entries.filter((e) => !e.isDir && (e.kind === "video" || e.kind === "audio")),
     [listing.entries],
   );
   const playMedia = useCallback((path: string) => {
@@ -1184,8 +1161,13 @@ export function PreviewPanel() {
             autoPlay={autoPlayPath === entry.path}
           />
         ) : null}
-        {entry.kind === "audio" && entry.ext === "mid" || entry.kind === "audio" && entry.ext === "midi" ? (
-          <MidiPreview entry={entry} />
+        {(entry.kind === "audio" && entry.ext === "mid") || (entry.kind === "audio" && entry.ext === "midi") ? (
+          <MidiPreview
+            entry={entry}
+            playlist={mediaPlaylist}
+            onPlayEntry={playMedia}
+            autoPlay={autoPlayPath === entry.path}
+          />
         ) : null}
         {entry.kind === "audio" && entry.ext !== "mid" && entry.ext !== "midi" ? (
           <AudioPreview

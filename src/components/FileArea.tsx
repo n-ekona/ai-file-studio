@@ -492,11 +492,19 @@ function ContextMenu({
       ) : null}
       {(entry.kind === "video" || (entry.kind === "audio" && !/\.(mid|midi)$/i.test(entry.path))) && single && isDesktop ? (
         <button
-          onClick={run(() =>
+          onClick={run(() => {
+            const sameKind = store.listing.entries
+              .filter((e) =>
+                !e.isDir &&
+                (entry.kind === "video"
+                  ? e.kind === "video"
+                  : e.kind === "audio" && !/\.(mid|midi)$/i.test(e.path)),
+              )
+              .map((e) => e.path);
             void api
-              ?.openMiniPlayer(entry.path, entry.kind as "video" | "audio")
-              .catch((err) => store.toast((err as Error).message, "error")),
-          )}
+              ?.openMiniPlayer(entry.path, entry.kind as "video" | "audio", sameKind)
+              .catch((err) => store.toast((err as Error).message, "error"));
+          })}
         >
           <Icon name="pip" size={14} /> ピクチャインピクチャで再生
         </button>

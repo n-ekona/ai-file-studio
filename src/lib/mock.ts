@@ -532,6 +532,9 @@ export function createMockApi(): StudioApi {
     async closeMiniPlayer() {
       return false;
     },
+    async pipPlaylist() {
+      return [];
+    },
     async mkdir(parent, name) {
       TREE[parent] ||= [];
       TREE[parent].push({ name, size: 0, ageDays: 0, kind: "folder" });

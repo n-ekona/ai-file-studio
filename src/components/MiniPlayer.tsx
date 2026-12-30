@@ -5,11 +5,17 @@ import { formatDuration } from "../lib/format";
 /**
  * Small always-on-top video/audio player (picture-in-picture). It runs in its own
  * frameless BrowserWindow created by electron/main.mjs ("pip:open"), with
- * ?mini=video|audio&p=<path> in the URL.
+ * ?mini=video|audio&p=<path> in the URL. The playlist for the folder comes from
+ * the main process ("pip:playlist"), so prev/next and auto-advance work here too.
  */
 export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: string }) {
-  const url = window.api ? window.api.fileUrl(path) : "";
-  const name = path.split(/[\\/]/).pop() || path;
+  const [current, setCurrent] = useState(path);
+  const [playlist, setPlaylist] = useState<string[]>([]);
+  const list = playlist.length ? playlist : [path];
+  const api = window.api;
+  const url = api ? api.fileUrl(current) : "";
+  const name = current.split(/[\\/]/).pop() || current;
+  const index = list.indexOf(current);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -22,11 +28,29 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
   const specRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const navRef = useRef<(delta: number) => void>(() => {});
 
   useEffect(() => {
     document.title = name;
     document.documentElement.dataset.mini = "1";
   }, [name]);
+
+  // The folder playlist arrives from the main window that opened this player.
+  useEffect(() => {
+    let alive = true;
+    api
+      ?.pipPlaylist?.()
+      .then((items) => {
+        if (!alive || !Array.isArray(items) || !items.length) return;
+        setPlaylist(items.includes(path) ? items : [path, ...items]);
+      })
+      .catch(() => {
+        /* single file: no playlist */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api, path]);
 
   useEffect(() => {
     const media = mediaRef.current;
@@ -142,6 +166,23 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     if (playing && ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});
   }, [playing, kind]);
 
+  // Load and play whenever the selected playlist item changes.
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!media) return;
+    setError(null);
+    setTime(0);
+    setDuration(0);
+    // The video element is recreated for each item, so re-apply the player settings.
+    media.volume = volume;
+    media.playbackRate = speed;
+    media.loop = loop;
+    media.load();
+    const p = media.play();
+    if (p) void p.catch(() => setError("このファイルを再生できません（コーデック非対応の可能性）"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, kind]);
+
   /** Show the bars and restart the auto-hide timer (hidden 2.6 s after the last move). */
   const wake = () => {
     setUiVisible(true);
@@ -180,7 +221,15 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     media.currentTime = Math.max(0, Math.min(media.duration || 0, media.currentTime + delta));
   };
 
-  // Keyboard: Space play/pause, ←/→ seek 5 s, ↑/↓ volume, L loop, Esc close the window.
+  const go = (delta: number) => {
+    if (list.length < 2) return;
+    const base = index < 0 ? 0 : index;
+    const next = list[(base + delta + list.length) % list.length];
+    if (next && next !== current) setCurrent(next);
+  };
+  navRef.current = go;
+
+  // Keyboard: Space play/pause, ←/→ seek 5 s, ↑/↓ volume, L loop, P/N playlist, Esc close.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const media = mediaRef.current;
@@ -198,6 +247,16 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
       if (e.key === "l" || e.key === "L") {
         e.preventDefault();
         setLoop((v) => !v);
+        return;
+      }
+      if (e.key === "p" || e.key === "P") {
+        e.preventDefault();
+        navRef.current(-1);
+        return;
+      }
+      if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        navRef.current(1);
         return;
       }
       if (!media) return;
@@ -228,7 +287,10 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => setTime(e.currentTarget.currentTime),
     onPlay: () => setPlaying(true),
     onPause: () => setPlaying(false),
-    onEnded: () => setPlaying(false),
+    onEnded: () => {
+      setPlaying(false);
+      navRef.current(1);
+    },
     onError: () => setError("このファイルを読み込めません（コーデック非対応の可能性）"),
   };
 
@@ -240,9 +302,14 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
       onPointerLeave={sleepUi}
     >
       <div className="mini-bar">
-        <span className="mini-title" title={name}>
+        <span className="mini-title" title={current}>
           {kind === "video" ? "🎬" : "🎵"} {name}
         </span>
+        {list.length > 1 ? (
+          <span className="mini-count" title="プレイリスト">
+            {Math.max(1, index + 1)} / {list.length}
+          </span>
+        ) : null}
         <button className="mini-close" title="閉じる (Esc)" onClick={() => window.close()}>
           <Icon name="x" size={13} />
         </button>
@@ -251,6 +318,7 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
       <div className={`mini-stage ${kind}`} onClick={toggle}>
         {kind === "video" ? (
           <video
+            key={current}
             ref={mediaRef as React.RefObject<HTMLVideoElement>}
             playsInline
             {...common}
@@ -270,9 +338,19 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
       </div>
 
       <div className="mini-controls">
+        {list.length > 1 ? (
+          <button className="mini-icon" title="前へ (P)" onClick={() => go(-1)}>
+            <Icon name="back" size={13} />
+          </button>
+        ) : null}
         <button className="mini-play" onClick={toggle} title={playing ? "一時停止 (Space)" : "再生 (Space)"}>
           <Icon name={playing ? "pause" : "play"} size={14} />
         </button>
+        {list.length > 1 ? (
+          <button className="mini-icon" title="次へ (N)" onClick={() => go(1)}>
+            <Icon name="forward" size={13} />
+          </button>
+        ) : null}
         <span className="mini-time">{formatDuration(time)}</span>
         <input
           className="mini-seek"

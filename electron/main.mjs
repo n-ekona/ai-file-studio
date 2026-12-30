@@ -719,6 +719,15 @@ function registerIpc() {
     const target = String(args?.path || "");
     const kind = args?.kind === "audio" ? "audio" : "video";
     if (!target || !fs.existsSync(target)) throw new Error("ファイルが見つかりません");
+    const rawList = Array.isArray(args?.playlist) ? args.playlist : [];
+    const playlist = [target];
+    for (const p of rawList) {
+      const item = typeof p === "string" ? p : "";
+      if (!item || playlist.includes(item) || !fs.existsSync(item)) continue;
+      playlist.push(item);
+      if (playlist.length >= 1000) break;
+    }
+    miniPlayerPlaylist = playlist;
     if (miniPlayerWin && !miniPlayerWin.isDestroyed()) {
       miniPlayerWin.close();
       miniPlayerWin = null;
@@ -774,6 +783,7 @@ function registerIpc() {
     miniPlayerWin = null;
     return true;
   });
+  handle("pip:playlist", async () => miniPlayerPlaylist);
   handle("fs:mkdir", async (args) => fsSvc.createFolder(args.parent, args.name));
   handle("fs:saveDropped", async (args) => {
     const destDir = args?.destDir;
@@ -1674,6 +1684,8 @@ function appIconPath() {
 
 /** Always-on-top mini player window for video/audio (one at a time). */
 let miniPlayerWin = null;
+/** Folder playlist (video or audio paths) handed to the mini player window. */
+let miniPlayerPlaylist = [];
 /** Last position/size of the mini player per kind, kept for this run. */
 const miniPlayerBounds = {};
 

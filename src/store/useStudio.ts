@@ -151,6 +151,8 @@ interface StudioState {
   switchTab(id: string): void;
   duplicateTab(id: string): void;
   refreshTab(id: string): void;
+  /** Move a tab to `toIndex` (index in the list after the tab is removed). */
+  moveTab(id: string, toIndex: number): void;
 
   select(path: string, mode?: { ctrl?: boolean; shift?: boolean }): void;
   togglePin(path: string): Promise<void>;
@@ -1832,6 +1834,19 @@ export const useStudio = create<StudioState>()((set, get) => ({
       return;
     }
     set({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, loaded: false, listing: emptyListing } : t)) });
+  },
+
+  moveTab(id, toIndex) {
+    const s = get();
+    const tabs = commitTabs(s);
+    const from = tabs.findIndex((t) => t.id === id);
+    if (from < 0) return;
+    const rest = tabs.slice();
+    const [tab] = rest.splice(from, 1);
+    const to = Math.max(0, Math.min(rest.length, toIndex));
+    if (to === from) return;
+    rest.splice(to, 0, tab);
+    set({ tabs: rest });
   },
 }));
 
