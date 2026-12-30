@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, protocol, screen, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, protocol, screen, session, shell } from "electron";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { autoUpdater } = require("electron-updater");
@@ -1017,61 +1017,6 @@ function registerIpc() {
     }
     if (!wallpaperCache.loaded) wallpaperCache.loaded = true;
     return wallpaperCache.data;
-  });
-
-  // The unfocused liquid-glass backdrop: capture the desktop behind a glass window.
-  // The window is hidden from the capture for a moment (setContentProtection), so
-  // the image holds what is really behind it: the live desktop wallpaper (including
-  // animated wallpapers) and the other windows. Returns null when capture fails.
-  handle("glass:capture", async () => {
-    const win = services.win;
-    if (!win || win.isDestroyed()) return null;
-    try {
-      const g = glassGeometry(win, false);
-      if (!g) return null;
-      const tw = Math.min(1600, Math.max(640, g.dw));
-      const th = Math.max(1, Math.round((tw * g.dh) / g.dw));
-      try {
-        win.setContentProtection(true);
-      } catch {
-        /* not supported: capture may include this window */
-      }
-      let sources = [];
-      try {
-        sources = await desktopCapturer.getSources({
-          types: ["screen"],
-          thumbnailSize: { width: tw, height: th },
-          fetchWindowIcons: false,
-        });
-      } finally {
-        try {
-          win.setContentProtection(false);
-        } catch {
-          /* ignore */
-        }
-      }
-      if (!sources.length) return null;
-      const d = screen.getDisplayMatching(win.getContentBounds());
-      const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
-      if (!src || !src.thumbnail || src.thumbnail.isEmpty()) return null;
-      return {
-        data: `data:image/jpeg;base64,${src.thumbnail.toJPEG(76).toString("base64")}`,
-        wx: g.wx,
-        wy: g.wy,
-        dx: g.dx,
-        dy: g.dy,
-        dw: g.dw,
-        dh: g.dh,
-        scale: g.scale,
-      };
-    } catch {
-      try {
-        win.setContentProtection(false);
-      } catch {
-        /* ignore */
-      }
-      return null;
-    }
   });
 
   // --- thumbnails ------------------------------------------------------------

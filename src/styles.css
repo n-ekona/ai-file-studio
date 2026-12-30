@@ -1290,7 +1290,7 @@ html[data-mini] body { background: #0d0f13; overflow: hidden; }
 [data-theme="glass"],
 [data-theme="glass"] body { background: transparent; }
 
-/* Backdrop for the unfocused window: a screen capture of what is behind the window,
+/* Backdrop: the desktop wallpaper behind the window, blurred in the page. It is
    styled to look like the Windows acrylic behind the focused window. The values
    below mirror the Windows 11 dark acrylic recipe (fixed blur, luminosity blend that
    removes almost all colour, and a 15% #2C2C2C tint), because the sliders cannot

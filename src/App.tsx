@@ -50,33 +50,27 @@ export default function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
-  // Liquid glass: while the window has focus, Windows acrylic blurs the real desktop
-  // (other windows too) behind the window. Windows turns acrylic off when the window
-  // loses focus, so the page then shows a blurred screen capture of what is behind it.
-  // The capture is retaken on blur and kept fresh while focused.
+  // Liquid glass: the page paints the desktop wallpaper behind the panels and blurs
+  // it with CSS. It never captures the screen and never turns on window content
+  // protection, so screenshots and screen recordings always include this window.
   useEffect(() => {
     if (!ready || !isDesktop || settings.theme !== "glass") return;
     const api = useStudio.getState().api;
     if (!api) return;
     let alive = true;
     let objectUrl: string | null = null;
-    let lastShot: string | null = null;
-    let shotLoaded = false;
-    // Display geometry of the current capture, so the backdrop can follow the window
-    // on every move event without waiting for a new capture.
-    let shotGeom: { dx: number; dy: number; dw: number; dh: number; scale: number } | null = null;
-    let timer: number | null = null;
-    let refreshTimer: number | null = null;
-    let moveTimer: number | null = null;
-    let moving = false;
+    let imgW = 0;
+    let imgH = 0;
+    // Placement of the wallpaper in physical pixels, recomputed from the geometry.
+    let fit: { left: number; top: number; width: number; height: number; scale: number } | null = null;
     let pendingPos: { wx: number; wy: number } | null = null;
     let posRaf = 0;
+    let moveTimer: number | null = null;
     const root = document.documentElement;
     const setFocus = (focused: boolean) => root.setAttribute("data-win-focus", focused ? "true" : "false");
     setFocus(document.hasFocus());
     // The blurred backdrop gets its own GPU layer. Sliding the window only changes
     // this layer's transform, so the page is not repainted or re-blurred while dragging.
-    // (Setting CSS variables on :root per move recalculated the whole page style.)
     const backdrop = document.createElement("div");
     backdrop.className = "glass-backdrop";
     backdrop.setAttribute("aria-hidden", "true");
@@ -86,118 +80,102 @@ export default function App() {
     document.body.appendChild(backdrop);
     const applyPos = () => {
       posRaf = 0;
-      if (!shotGeom || !pendingPos) return;
-      const scale = shotGeom.scale || 1;
-      const x = 60 + (shotGeom.dx - pendingPos.wx) / scale;
-      const y = 60 + (shotGeom.dy - pendingPos.wy) / scale;
+      if (!fit || !pendingPos) return;
+      const scale = fit.scale || 1;
+      const x = 60 + (fit.left - pendingPos.wx) / scale;
+      const y = 60 + (fit.top - pendingPos.wy) / scale;
       shotEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
       pendingPos = null;
     };
     const placeShot = (g: { wx: number; wy: number }) => {
-      if (!shotGeom) return;
+      if (!fit) return;
       pendingPos = g;
-      // Several move events can arrive per display frame: apply only the latest one.
       if (!posRaf) posRaf = requestAnimationFrame(applyPos);
     };
-    const captureBackdrop = async () => {
-      try {
-        const shot = await api.captureGlass?.();
-        if (!alive || !shot) return;
-        // Skip identical captures so the backdrop does not blink when nothing changed.
-        if (lastShot === shot.data) {
-          shotLoaded = true;
-          return;
-        }
-        const next = URL.createObjectURL(await (await fetch(shot.data)).blob());
-        // Decode the new image before swapping it in, so the old backdrop stays
-        // visible until the new one can paint (no gap = no blink).
-        try {
-          const img = new Image();
-          img.src = next;
-          await img.decode();
-        } catch {
-          /* decode is best-effort; the browser still loads the image */
-        }
-        if (!alive) {
-          URL.revokeObjectURL(next);
-          return;
-        }
-        lastShot = shot.data;
-        shotLoaded = true;
-        const prev = objectUrl;
-        objectUrl = next;
-        shotGeom = { dx: shot.dx, dy: shot.dy, dw: shot.dw, dh: shot.dh, scale: shot.scale || 1 };
-        const scale = shotGeom.scale || 1;
-        shotEl.style.width = `${shotGeom.dw / scale}px`;
-        shotEl.style.height = `${shotGeom.dh / scale}px`;
-        shotEl.style.backgroundImage = `url("${next}")`;
-        // The capture was taken at this window position, so start from there.
-        placeShot({ wx: shot.wx, wy: shot.wy });
-        // Revoke the previous blob only after the new image is in place, to avoid a flash.
-        if (prev) window.setTimeout(() => URL.revokeObjectURL(prev), 500);
-      } catch {
-        /* keep the previous backdrop or the CSS gradient */
-      }
+    // Crop the wallpaper to the display with its own aspect ratio (Windows "Fill").
+    const layout = (g: { wx: number; wy: number; dx: number; dy: number; dw: number; dh: number; scale: number } | null) => {
+      if (!g || !imgW || !imgH) return;
+      const scale = g.scale || 1;
+      const s = Math.max(g.dw / imgW, g.dh / imgH);
+      const w = imgW * s;
+      const h = imgH * s;
+      fit = { left: g.dx + (g.dw - w) / 2, top: g.dy + (g.dh - h) / 2, width: w, height: h, scale };
+      shotEl.style.width = `${w / scale}px`;
+      shotEl.style.height = `${h / scale}px`;
+      placeShot(g);
     };
-    // Keep the capture fresh while the window is visible. The capture is the only
-    // backdrop when Windows drops acrylic (unfocused, transparency effects off,
-    // battery saver), so retry quickly until the first shot arrives and refresh
-    // periodically after that. Unchanged shots are skipped, so this does not blink.
-    const scheduleRefresh = (delay: number) => {
-      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = null;
-        if (!alive) return;
-        if (document.hidden || moving) {
-          scheduleRefresh(300);
-          return;
-        }
-        void captureBackdrop().then(() => {
-          if (alive) scheduleRefresh(shotLoaded ? 4000 : 1500);
+    const refreshGeometry = () => {
+      void api
+        .winPos?.()
+        .then((g) => {
+          if (alive) layout(g);
+        })
+        .catch(() => {});
+    };
+    const loadWallpaper = () => {
+      void api
+        .wallpaper()
+        .then(async (url) => {
+          if (!alive || !url) return;
+          // A blob URL keeps the (large) data URL out of the element style string.
+          const next = URL.createObjectURL(await (await fetch(url)).blob());
+          if (!alive) {
+            URL.revokeObjectURL(next);
+            return;
+          }
+          const probe = new Image();
+          probe.src = next;
+          try {
+            await probe.decode();
+          } catch {
+            /* no size: keep the stretch fallback */
+          }
+          if (!alive) {
+            URL.revokeObjectURL(next);
+            return;
+          }
+          imgW = probe.naturalWidth || 1;
+          imgH = probe.naturalHeight || 1;
+          const prev = objectUrl;
+          objectUrl = next;
+          shotEl.style.backgroundImage = `url("${next}")`;
+          refreshGeometry();
+          if (prev) window.setTimeout(() => URL.revokeObjectURL(prev), 500);
+        })
+        .catch(() => {
+          /* keep the CSS gradient fallback */
         });
-      }, delay);
     };
-    void captureBackdrop().then(() => {
-      if (alive) scheduleRefresh(shotLoaded ? 4000 : 1500);
-    });
+    loadWallpaper();
     const onVisible = () => {
       if (!alive || document.hidden) return;
-      // Coming back from the tray / lock screen: take a fresh capture right away.
-      void captureBackdrop();
+      loadWallpaper();
+      refreshGeometry();
     };
     document.addEventListener("visibilitychange", onVisible);
-    // Moving or resizing the window changes which slice of the screen is behind it.
-    // The capture slides with the window (transform only) and is retaken once the
-    // window stops moving; a screen capture in the middle of a drag made it stutter.
+    // Moving the window slides the wallpaper so it stays aligned with the desktop.
     const offPos = api.onWindowPos?.((g) => {
       if (!alive || !g) return;
       placeShot(g);
-      moving = true;
       if (moveTimer !== null) window.clearTimeout(moveTimer);
       moveTimer = window.setTimeout(() => {
         moveTimer = null;
-        moving = false;
-        if (alive) void captureBackdrop();
-      }, 300);
+        if (alive) refreshGeometry();
+      }, 200);
     });
     const onFocus = () => {
       if (!alive) return;
       setFocus(true);
-      // Re-capture on focus too: the desktop behind the window may have changed.
-      void captureBackdrop();
+      loadWallpaper();
+      refreshGeometry();
     };
     const onBlur = () => {
       if (!alive) return;
       setFocus(false);
-      // Let the window that got focus draw first, then take a fresh capture.
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        if (alive) void captureBackdrop();
-      }, 140);
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
+    refreshGeometry();
     return () => {
       alive = false;
       window.removeEventListener("focus", onFocus);
@@ -208,8 +186,6 @@ export default function App() {
       if (posRaf) cancelAnimationFrame(posRaf);
       if (offPos) offPos();
       if (moveTimer !== null) window.clearTimeout(moveTimer);
-      if (timer !== null) window.clearTimeout(timer);
-      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [ready, settings.theme]);

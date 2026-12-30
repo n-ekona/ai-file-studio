@@ -28,18 +28,6 @@ export interface FolderSize {
   complete: boolean;
 }
 
-/** Screen capture of the display behind the window, in physical pixels. */
-export interface GlassCapture {
-  data: string;
-  wx: number;
-  wy: number;
-  dx: number;
-  dy: number;
-  dw: number;
-  dh: number;
-  scale: number;
-}
-
 /** Window/display geometry for the liquid-glass wallpaper fallback, in physical pixels. */
 export interface WindowGeometry {
   wx: number;
@@ -134,8 +122,6 @@ export interface StudioApi {
   copyText(text: string): Promise<boolean>;
   /** Desktop wallpaper as a data URL (glass backdrop); null when unreadable. */
   wallpaper(): Promise<string | null>;
-  /** Screen behind the window (own window excluded) as a data URL for the unfocused glass backdrop. */
-  captureGlass(): Promise<GlassCapture | null>;
 
   /** Whether FFmpeg is available for fast video/audio clipping and compression. */
   mediaTools(): Promise<{ ffmpeg: boolean }>;

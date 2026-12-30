@@ -618,9 +618,6 @@ export function createMockApi(): StudioApi {
     async wallpaper() {
       return null;
     },
-    async captureGlass() {
-      return null;
-    },
     async mediaTools() {
       return { ffmpeg: false };
     },

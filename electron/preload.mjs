@@ -106,7 +106,6 @@ const api = {
   hash: (path) => call("fs:hash", { path }),
 
   wallpaper: () => call("desk:wallpaper"),
-  captureGlass: () => call("glass:capture"),
 
   mediaTools: () => call("media:tools"),
   clipVideo: (payload) => call("media:clipVideo", payload),
