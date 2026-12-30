@@ -112,6 +112,9 @@ function AppCard({
         <span className="app-dir">{entry.dir}</span>
       </button>
       <span className="app-actions">
+        <button className="app-remove" title="管理者として実行" onClick={() => void useStudio.getState().runElevated(entry.path)}>
+          <Icon name="shield" size={11} />
+        </button>
         <button className="app-remove" title="フォルダへ移動 / 一覧から削除" onClick={() => onMenu(!menuOpen)}>
           <Icon name="folder" size={11} />
         </button>

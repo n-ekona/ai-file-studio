@@ -1,8 +1,8 @@
 {
-  "name": "ai-file-studio",
-  "version": "0.3.43",
+  "name": "ekona",
+  "version": "0.3.44",
   "private": true,
-  "description": "AI File Studio — AI-assisted file management for creators (Windows 11)",
+  "description": "Ekona — AI-assisted file management for creators (Windows 11)",
   "main": "electron/main.mjs",
   "type": "module",
   "scripts": {
@@ -31,8 +31,8 @@
   },
   "build": {
     "appId": "com.aifilestudio.app",
-    "productName": "AI File Studio",
-    "copyright": "Copyright © 2026 AI File Studio",
+    "productName": "Ekona",
+    "copyright": "Copyright © 2026 Ekona",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -63,7 +63,7 @@
         }
       ],
       "requestedExecutionLevel": "asInvoker",
-      "artifactName": "AI-File-Studio-${version}-${arch}.${ext}"
+      "artifactName": "Ekona-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -71,13 +71,13 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AI File Studio",
-      "uninstallDisplayName": "AI File Studio",
+      "shortcutName": "Ekona",
+      "uninstallDisplayName": "Ekona",
       "deleteAppDataOnUninstall": false,
-      "artifactName": "AI-File-Studio-Setup-${version}.${ext}"
+      "artifactName": "Ekona-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "AI-File-Studio-Portable-${version}.${ext}"
+      "artifactName": "Ekona-Portable-${version}.${ext}"
     },
     "extraResources": [
       {

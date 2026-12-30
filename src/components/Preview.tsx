@@ -6,9 +6,10 @@ import {
 } from "../lib/format";
 import { Icon, KIND_GLYPH } from "./icons";
 import { isDesktop } from "../lib/bridge";
-import { computeSpectrogram, decodePeaks, probeVideo } from "../lib/media";
+import { decodePeaks, probeVideo } from "../lib/media";
 import { clipAudio, clipVideo, compressVideo, suggestedExt } from "../lib/mediaClip";
 import { NotebookPreview } from "./NotebookPreview";
+import { MidiPreview } from "./MidiPreview";
 
 function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
@@ -31,9 +32,53 @@ function ImagePreview({ entry }: { entry: FileEntry }) {
       useStudio.getState().setLightbox(target.path);
     }
   };
+  // Preview the image with a thumbnail sized to the panel width, so large photos are
+  // not decoded at full resolution (the lightbox still uses the original file).
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [boxW, setBoxW] = useState(0);
+  const animated = entry.ext === "gif" || entry.ext === "svg";
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBoxW(el.clientWidth));
+    ro.observe(el);
+    setBoxW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const full = api.fileUrl(entry.path);
+    if (animated) {
+      setSrc(full);
+      return;
+    }
+    if (!boxW) return;
+    const dpr = window.devicePixelRatio || 1;
+    const px = Math.min(2048, Math.max(256, Math.round(boxW * dpr)));
+    setSrc(null);
+    api
+      .thumb(entry.path, { mtime: entry.mtime, size: entry.size, px })
+      .then((r) => {
+        if (alive) setSrc(api.fileUrl(r.path));
+      })
+      .catch(() => {
+        if (alive) setSrc(full);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api, entry.path, entry.ext, entry.mtime, entry.size, boxW, animated]);
+
   return (
-    <div className="media-box image">
-      <img src={api.fileUrl(entry.path)} alt={entry.name} onClick={() => useStudio.getState().setLightbox(entry.path)} />
+    <div className="media-box image" ref={boxRef}>
+      {src ? (
+        <img src={src} alt={entry.name} onClick={() => useStudio.getState().setLightbox(entry.path)} />
+      ) : (
+        <div className="media-loading"><span className="spinner" /> 画像を読み込み中…</div>
+      )}
       <div className="media-hint">クリックで拡大 · ←→ で前後</div>
       {next.length > 1 ? (
         <div className="media-nav">
@@ -89,10 +134,76 @@ function ShellImagePreview({ entry }: { entry: FileEntry }) {
   );
 }
 
+// ------------------------------------------------------------------ playlist
+function MediaPlaylist({
+  playlist,
+  currentPath,
+  onPick,
+}: {
+  playlist: FileEntry[];
+  currentPath: string;
+  onPick: (path: string) => void;
+}) {
+  const index = playlist.findIndex((e) => e.path === currentPath);
+  const prev = playlist[(index - 1 + playlist.length) % playlist.length];
+  const next = playlist[(index + 1) % playlist.length];
+  return (
+    <div className="media-playlist">
+      <div className="media-playlist-head">
+        <strong>プレイリスト</strong>
+        <span className="muted small">
+          {playlist.length ? `${index + 1} / ${playlist.length}` : "0 / 0"}
+        </span>
+        <span className="spacer" />
+        <button
+          className="icon-btn"
+          title="前へ"
+          disabled={playlist.length < 2}
+          onClick={() => prev && onPick(prev.path)}
+        >
+          <Icon name="back" size={13} />
+        </button>
+        <button
+          className="icon-btn"
+          title="次へ"
+          disabled={playlist.length < 2}
+          onClick={() => next && onPick(next.path)}
+        >
+          <Icon name="forward" size={13} />
+        </button>
+      </div>
+      <div className="media-playlist-list">
+        {playlist.map((e) => (
+          <button
+            key={e.path}
+            className={`media-playlist-item ${e.path === currentPath ? "active" : ""}`}
+            title={e.path}
+            onClick={() => onPick(e.path)}
+          >
+            <span className="media-playlist-kind">{e.kind === "video" ? "🎬" : "🎵"}</span>
+            <span className="media-playlist-name">{e.name}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ video
-function VideoPreview({ entry }: { entry: FileEntry }) {
+function VideoPreview({
+  entry,
+  playlist,
+  onPlayEntry,
+  autoPlay,
+}: {
+  entry: FileEntry;
+  playlist: FileEntry[];
+  onPlayEntry: (path: string) => void;
+  autoPlay: boolean;
+}) {
   const api = useStudio((s) => s.api)!;
   const ref = useRef<HTMLVideoElement>(null);
+  const [showPlaylist, setShowPlaylist] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -141,6 +252,13 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
     el.currentTime = Math.max(0, Math.min(el.duration || 0, el.currentTime + frames / (fps || 30)));
   };
 
+  useEffect(() => {
+    const onToggle = () => toggle();
+    window.addEventListener("studio:preview-play-pause", onToggle);
+    return () => window.removeEventListener("studio:preview-play-pause", onToggle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="video-wrap">
       <video
@@ -150,10 +268,16 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
           setDuration(e.currentTarget.duration || 0);
           setClipEnd(e.currentTarget.duration || 0);
           setSize({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight });
+          if (autoPlay) void e.currentTarget.play().catch(() => {});
         }}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onEnded={() => {
+          const i = playlist.findIndex((p) => p.path === entry.path);
+          const next = playlist[(i + 1) % playlist.length];
+          if (i >= 0 && playlist.length > 1 && next && next.path !== entry.path) onPlayEntry(next.path);
+        }}
         onError={() => setError("この動画を読み込めません（コーデック非対応の可能性）")}
         onClick={toggle}
         playsInline
@@ -230,7 +354,15 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
         >
           <Icon name="fullscreen" size={14} />
         </button>
+        <button
+          className={`icon-btn ${showPlaylist ? "active" : ""}`}
+          title="プレイリスト"
+          onClick={() => setShowPlaylist((v) => !v)}
+        >
+          <Icon name="grid" size={14} />
+        </button>
       </div>
+      {showPlaylist ? <MediaPlaylist playlist={playlist} currentPath={entry.path} onPick={onPlayEntry} /> : null}
       <div className="media-facts">
         <span>{size ? `${size.w}×${size.h}` : "解像度 —"}</span>
         <span>{fps ? `${fps} fps` : "fps 計測中"}</span>
@@ -312,10 +444,21 @@ function VideoPreview({ entry }: { entry: FileEntry }) {
 }
 
 // ------------------------------------------------------------------ audio
-function AudioPreview({ entry }: { entry: FileEntry }) {
+function AudioPreview({
+  entry,
+  playlist,
+  onPlayEntry,
+  autoPlay,
+}: {
+  entry: FileEntry;
+  playlist: FileEntry[];
+  onPlayEntry: (path: string) => void;
+  autoPlay: boolean;
+}) {
   const api = useStudio((s) => s.api)!;
   const url = api.fileUrl(entry.path);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const [showPlaylist, setShowPlaylist] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const specRef = useRef<HTMLCanvasElement>(null);
   const [decoded, setDecoded] = useState<{
@@ -323,7 +466,7 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
     duration: number;
     sampleRate: number;
     channels: number;
-    audioBuffer: AudioBuffer;
+    spectrogram: { columns: Float32Array[]; fftSize: number } | null;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -341,7 +484,7 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
     setDecoded(null);
     setError(null);
     if (!isDesktop) return;
-    decodePeaks(url, 900)
+    decodePeaks(url, 900, { spectrogramSeconds: 20 })
       .then((d) => { if (alive) { setDecoded(d); setClipEnd(d.duration); } })
       .catch((err) => alive && setError((err as Error).message));
     return () => {
@@ -399,7 +542,8 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
   useEffect(() => {
     const canvas = specRef.current;
     if (!canvas || !decoded || !spectrogram) return;
-    const { columns, fftSize } = computeSpectrogram(decoded.audioBuffer, 20);
+    if (!decoded.spectrogram) return;
+    const { columns, fftSize } = decoded.spectrogram;
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
@@ -432,30 +576,44 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
     setTime(el.currentTime);
   };
 
+  const toggle = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => setError("この音声を再生できません"));
+    else el.pause();
+  };
+
+  useEffect(() => {
+    const onToggle = () => toggle();
+    window.addEventListener("studio:preview-play-pause", onToggle);
+    return () => window.removeEventListener("studio:preview-play-pause", onToggle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="audio-wrap">
       <audio
         ref={audioRef}
         src={url}
+        onLoadedMetadata={(e) => {
+          if (autoPlay) void e.currentTarget.play().catch(() => {});
+        }}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          const i = playlist.findIndex((p) => p.path === entry.path);
+          const next = playlist[(i + 1) % playlist.length];
+          if (i >= 0 && playlist.length > 1 && next && next.path !== entry.path) onPlayEntry(next.path);
+        }}
         onError={() => setError("この音声を再生できません（コーデック非対応の可能性）")}
       />
       <div className="wave-wrap" onClick={seek}>
         {decoded ? <canvas ref={canvasRef} className="waveform" /> : <div className="wave-placeholder">{error ? "波形を生成できません" : "波形を解析中…"}</div>}
       </div>
       <div className="audio-controls">
-        <button
-          className="btn primary small"
-          onClick={() => {
-            const el = audioRef.current;
-            if (!el) return;
-            if (el.paused) void el.play().catch(() => setError("この音声を再生できません"));
-            else el.pause();
-          }}
-        >
+        <button className="btn primary small" onClick={toggle}>
           <Icon name={playing ? "pause" : "play"} size={14} /> {playing ? "一時停止" : "再生"}
         </button>
         <span className="mono time">
@@ -485,7 +643,11 @@ function AudioPreview({ entry }: { entry: FileEntry }) {
         >
           <Icon name="pip" size={13} /> 小窓で再生
         </button>
+        <button className={`btn ghost small ${showPlaylist ? "active" : ""}`} onClick={() => setShowPlaylist((v) => !v)}>
+          プレイリスト
+        </button>
       </div>
+      {showPlaylist ? <MediaPlaylist playlist={playlist} currentPath={entry.path} onPick={onPlayEntry} /> : null}
       {spectrogram ? (
         <div className="spec-wrap">
           <canvas ref={specRef} className="spectrogram" />
@@ -805,11 +967,29 @@ export function PreviewPanel() {
   // the viewer a blob: URL instead.
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [autoPlayPath, setAutoPlayPath] = useState<string | null>(null);
 
   const entry: FileEntry | null = useMemo(() => {
     const path = selection[selection.length - 1];
     return path ? listing.entries.find((e) => e.path === path) || null : null;
   }, [selection, listing.entries]);
+
+  // Video and audio files in the same folder make a playlist (MIDI uses its own view).
+  const mediaPlaylist = useMemo(
+    () =>
+      listing.entries.filter(
+        (e) =>
+          !e.isDir &&
+          (e.kind === "video" || (e.kind === "audio" && e.ext !== "mid" && e.ext !== "midi")),
+      ),
+    [listing.entries],
+  );
+  const playMedia = useCallback((path: string) => {
+    setAutoPlayPath(path);
+    useStudio.getState().select(path);
+  }, []);
 
   useEffect(() => {
     if (!api || entry?.ext !== "pdf") {
@@ -863,6 +1043,7 @@ export function PreviewPanel() {
   useEffect(() => {
     setPdfFull(false);
     setPdfHeight(null);
+    setRenaming(false);
   }, [entry?.path]);
 
   // Drag the bar below the PDF viewer to resize it (120px minimum for each side).
@@ -918,6 +1099,23 @@ export function PreviewPanel() {
   }
 
   const tags = tagsMap[entry.path] || [];
+  const startRename = () => {
+    setRenameDraft(entry.name);
+    setRenaming(true);
+  };
+  const commitRename = async () => {
+    setRenaming(false);
+    const name = renameDraft.trim();
+    if (!name || name === entry.name || !api) return;
+    try {
+      const dest = await api.rename(entry.path, name);
+      useStudio.getState().toast("名前を変更しました", "success");
+      await useStudio.getState().reload();
+      if (dest) useStudio.getState().select(dest);
+    } catch (err) {
+      useStudio.getState().toast((err as Error).message, "error");
+    }
+  };
   // PDF on desktop uses a two-part layout: viewer on top, details below, with a drag bar.
   const isPdfSplit = entry.ext === "pdf" && isDesktop;
   const related = entry.isDir
@@ -931,7 +1129,25 @@ export function PreviewPanel() {
       <div className="preview-head">
         <div className="preview-title">
           <span className="kind-dot" style={{ background: KIND_COLOR[entry.kind] }} />
-          <span className="preview-name" title={entry.name}>{entry.name}</span>
+          {renaming ? (
+            <input
+              className="rename-input preview-name-input"
+              autoFocus
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={() => void commitRename()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void commitRename();
+                if (e.key === "Escape") setRenaming(false);
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <span className="preview-name" title={`${entry.name}（ダブルクリックで名前変更）`} onDoubleClick={startRename}>
+              {entry.name}
+            </span>
+          )}
         </div>
         <div className="preview-actions">
           <button className="icon-btn" title="パスをコピー" onClick={() => void useStudio.getState().copyPath(entry.path)}>
@@ -960,8 +1176,25 @@ export function PreviewPanel() {
         {entry.kind === "image" ? (
           SHELL_IMAGE_EXT.has(entry.ext) ? <ShellImagePreview entry={entry} /> : <ImagePreview entry={entry} />
         ) : null}
-        {entry.kind === "video" ? <VideoPreview entry={entry} /> : null}
-        {entry.kind === "audio" ? <AudioPreview entry={entry} /> : null}
+        {entry.kind === "video" ? (
+          <VideoPreview
+            entry={entry}
+            playlist={mediaPlaylist}
+            onPlayEntry={playMedia}
+            autoPlay={autoPlayPath === entry.path}
+          />
+        ) : null}
+        {entry.kind === "audio" && entry.ext === "mid" || entry.kind === "audio" && entry.ext === "midi" ? (
+          <MidiPreview entry={entry} />
+        ) : null}
+        {entry.kind === "audio" && entry.ext !== "mid" && entry.ext !== "midi" ? (
+          <AudioPreview
+            entry={entry}
+            playlist={mediaPlaylist}
+            onPlayEntry={playMedia}
+            autoPlay={autoPlayPath === entry.path}
+          />
+        ) : null}
         {entry.kind === "model3d" ? <ModelPreview entry={entry} /> : null}
         {entry.ext === "pdf" ? (
           isDesktop ? (

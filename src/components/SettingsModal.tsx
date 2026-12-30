@@ -898,7 +898,7 @@ export function SettingsModal() {
         </div>
 
         <div className="modal-foot">
-          <span className="muted tiny">AI File Studio v{boot?.version}</span>
+          <span className="muted tiny">Ekona v{boot?.version}</span>
           <button className="btn" onClick={close}>
             閉じる
           </button>

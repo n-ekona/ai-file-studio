@@ -45,14 +45,14 @@ export function TitleBar() {
   return (
     <header className="titlebar" onDoubleClick={() => void window.api?.winToggleMaximize()}>
       <div className="tb-brand">
-        <span className="brand-mark mini" title={`${view.label} · AI File Studio`}>
+        <span className="brand-mark mini" title={`${view.label} · Ekona`}>
           {boot?.iconPath && api ? (
             <img src={api.fileUrl(boot.iconPath)} alt="" width={13} height={13} style={{ display: "block" }} />
           ) : (
             <Icon name="folder" size={13} />
           )}
         </span>
-        <span className="tb-word">AI File Studio</span>
+        <span className="tb-word">Ekona</span>
         <span className="tb-dot" />
         <span className="tb-loc" title={view.path || view.label}>
           {view.label}

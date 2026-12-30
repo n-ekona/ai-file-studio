@@ -111,28 +111,55 @@ export async function captureFrames(url: string, count = 2): Promise<string[]> {
   return frames;
 }
 
-/** Decode audio into normalized peaks for the waveform view. */
-export async function decodePeaks(url: string, buckets = 900): Promise<{ peaks: Float32Array; duration: number; sampleRate: number; channels: number; audioBuffer: AudioBuffer }> {
+/**
+ * Decode audio into normalized peaks for the waveform view.
+ * The PCM AudioBuffer is not returned: keeping it in React state used a lot of RAM for
+ * long files. Pass `spectrogramSeconds` to keep only the small text columns, and
+ * `sampleRate` to decode at a lower rate (waveform cards only need the shape).
+ */
+export async function decodePeaks(
+  url: string,
+  buckets = 900,
+  opts: { sampleRate?: number; spectrogramSeconds?: number } = {},
+): Promise<{
+  peaks: Float32Array;
+  duration: number;
+  sampleRate: number;
+  channels: number;
+  spectrogram: { columns: Float32Array[]; fftSize: number } | null;
+}> {
   const res = await fetch(url);
   if (!res.ok) throw new Error("音声ファイルを読み込めませんでした");
   const buf = await res.arrayBuffer();
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const ctx = new Ctx();
-  // A freshly created AudioContext starts suspended until a user gesture in some
-  // Chromium builds; resume it so decodeAudioData can actually run.
-  try {
-    await ctx.resume();
-  } catch {
-    /* resume is best-effort */
+  const Ctx =
+    (window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext) as
+      | typeof AudioContext
+      | undefined;
+  const lowRate = opts.sampleRate && typeof OfflineAudioContext !== "undefined" ? opts.sampleRate : 0;
+  const ctx = lowRate
+    ? (new OfflineAudioContext(1, 1, lowRate) as unknown as BaseAudioContext)
+    : Ctx
+      ? new Ctx()
+      : null;
+  if (!ctx) throw new Error("この環境では音声をデコードできません");
+  if ("resume" in ctx && typeof (ctx as AudioContext).resume === "function") {
+    // A freshly created AudioContext starts suspended until a user gesture in some
+    // Chromium builds; resume it so decodeAudioData can actually run.
+    try {
+      await (ctx as AudioContext).resume();
+    } catch {
+      /* resume is best-effort */
+    }
   }
   let audioBuffer: AudioBuffer;
   try {
     audioBuffer = await ctx.decodeAudioData(buf.slice(0));
   } catch {
-    await ctx.close();
+    if ("close" in ctx && typeof (ctx as AudioContext).close === "function") await (ctx as AudioContext).close();
     throw new Error("この音声形式はデコードできません（コーデック非対応）");
   }
-  await ctx.close();
+  if ("close" in ctx && typeof (ctx as AudioContext).close === "function") await (ctx as AudioContext).close();
   const channel = audioBuffer.getChannelData(0);
   const block = Math.max(1, Math.floor(channel.length / buckets));
   const peaks = new Float32Array(buckets);
@@ -145,12 +172,15 @@ export async function decodePeaks(url: string, buckets = 900): Promise<{ peaks: 
     }
     peaks[i] = max;
   }
+  const spectrogram = opts.spectrogramSeconds
+    ? computeSpectrogram(audioBuffer, opts.spectrogramSeconds)
+    : null;
   return {
     peaks,
     duration: audioBuffer.duration,
     sampleRate: audioBuffer.sampleRate,
     channels: audioBuffer.numberOfChannels,
-    audioBuffer,
+    spectrogram,
   };
 }
 

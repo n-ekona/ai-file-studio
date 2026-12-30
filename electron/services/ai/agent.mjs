@@ -6,8 +6,9 @@ import { ProviderError, capabilitiesFor, extractJson, imagePart } from "./provid
 import { assertAllowed, isInside, normalizePath } from "../operations.mjs";
 import { kindOf, mimeOf } from "../kinds.mjs";
 import { imageFacts } from "./local-vision.mjs";
+import { cleanAiTags } from "../db.mjs";
 
-const SYSTEM_PROMPT = `あなたは「AI File Studio」に内蔵されたファイル管理アシスタントです。
+const SYSTEM_PROMPT = `あなたは「Ekona」に内蔵されたファイル管理アシスタントです。
 ユーザーのWindows PC内のファイルを、ローカルのインデックスとツールを通じて調べます。
 
 厳守ルール:
@@ -821,8 +822,9 @@ const IMAGE_ANALYSIS_PROMPT = `この画像をファイル管理のために分�
 {
   "summary": "何が写っているか1〜2文（日本語）",
   "category": "screenshot|photo|render|illustration|texture|document|icon|other",
-  "tags": ["日本語タグ", "英語タグ"],
+  "tags": ["短いタグ", "short tag"],
   "text": "画像内に読める文字があれば抜き出す（無ければ空文字）",
+  tagsのルール: 日本語か英語の短い名詞を3〜6個（1〜3語、16文字以内）。#・記号・絵文字・URL・ファイル名・説明文・「日本語タグ」のような仮の文字列は入れない
   "confidence": 0.0
 }`;
 
@@ -869,8 +871,9 @@ export async function analyzeFiles({ provider, files, onProgress, signal }) {
             content: [
               {
                 type: "text",
-                text: `この動画の代表フレームです。タイトル候補・内容・タグをJSONで返してください:
-{"summary":"内容","title":"タイトル候補","tags":["..."],"category":"edit|footage|tutorial|other","confidence":0.0}
+                text: `この動画の代表フレームです。内容・タグをJSONで返してください:
+{"summary":"内容","tags":["短いタグ"],"category":"edit|footage|tutorial|other","confidence":0.0}
+tagsは日本語か英語の短い名詞を3〜6個（1〜3語、16文字以内）。#・記号・絵文字・URL・ファイル名・説明文は入れない。
 ファイル名: ${file.name}`,
               },
               ...file.frames.slice(0, 3).map((d) => imagePart(d)),
@@ -903,7 +906,8 @@ export async function analyzeFiles({ provider, files, onProgress, signal }) {
           {
             role: "user",
             content: `${meta}\n\nこのファイルの内容を推定し、JSONのみで返してください:
-{"summary":"推定内容（日本語）","category":"分類","tags":["タグ"],"confidence":0.0（推測の確からしさ）}`,
+{"summary":"推定内容（日本語）","category":"分類","tags":["短いタグ"],"confidence":0.0（推測の確からしさ）}
+tagsは日本語か英語の短い名詞を3〜6個（1〜3語、16文字以内）。#・記号・絵文字・URL・ファイル名・説明文は入れない。`,
           },
         ];
       }
@@ -914,7 +918,7 @@ export async function analyzeFiles({ provider, files, onProgress, signal }) {
         ok: true,
         summary: parsed.summary || "",
         category: parsed.category || null,
-        tags: (parsed.tags || []).map((t) => String(t).replace(/^#/, "")).slice(0, 8),
+        tags: cleanAiTags(parsed.tags),
         text: parsed.text || "",
         transcript: transcriptOut || undefined,
         confidence: typeof parsed.confidence === "number" ? parsed.confidence : 0.5,

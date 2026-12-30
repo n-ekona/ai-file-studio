@@ -19,6 +19,8 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
   const [loop, setLoop] = useState(false);
   const [uiVisible, setUiVisible] = useState(true);
   const hideTimer = useRef<number | null>(null);
+  const specRef = useRef<HTMLCanvasElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,6 +46,102 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     media.loop = loop;
   }, [loop]);
 
+  // Audio mini player: live spectrum drawn from the playing audio element.
+  useEffect(() => {
+    if (kind !== "audio") return;
+    const media = mediaRef.current as HTMLAudioElement | null;
+    if (!media) return;
+    let analyser: AnalyserNode | null = null;
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new Ctx();
+      const source = ctx.createMediaElementSource(media);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.82;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      audioCtxRef.current = ctx;
+      void ctx.resume().catch(() => {});
+    } catch {
+      // Web Audio unavailable: an empty spectrum still keeps playback working.
+      analyser = null;
+    }
+    const data = new Uint8Array(128);
+    let raf = 0;
+    const draw = () => {
+      const canvas = specRef.current;
+      if (canvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const w = canvas.clientWidth || 300;
+        const h = canvas.clientHeight || 100;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        const g = canvas.getContext("2d");
+        if (g) {
+          g.setTransform(dpr, 0, 0, dpr, 0, 0);
+          g.clearRect(0, 0, w, h);
+          if (analyser) analyser.getByteFrequencyData(data);
+          const bars = 48;
+          const gap = w / bars;
+          const barW = Math.max(1.5, gap * 0.62);
+          const grad = g.createLinearGradient(0, h, 0, 0);
+          grad.addColorStop(0, "#6f7cff");
+          grad.addColorStop(1, "#e2a8ff");
+          for (let i = 0; i < bars; i++) {
+            // Use the lower part of the FFT bins, where music energy is strongest.
+            const bin = Math.min(data.length - 1, Math.floor((i / bars) * data.length * 0.72));
+            const v = analyser ? data[bin] / 255 : 0;
+            const bh = Math.max(2, v * (h - 14));
+            const x = i * gap + (gap - barW) / 2;
+            g.fillStyle = grad;
+            g.globalAlpha = playing ? 1 : 0.55;
+            g.beginPath();
+            const r = Math.min(barW / 2, 3);
+            const y = h - bh;
+            if (typeof g.roundRect === "function") {
+              g.roundRect(x, y, barW, bh, [r, r, 0, 0]);
+              g.fill();
+            } else {
+              g.fillRect(x, y, barW, bh);
+            }
+            // Soft reflection under the bar.
+            g.globalAlpha = 0.15;
+            const rh = Math.min(bh * 0.35, h * 0.16);
+            if (typeof g.roundRect === "function") {
+              g.beginPath();
+              g.roundRect(x, h - rh, barW, rh, [0, 0, r, r]);
+              g.fill();
+            }
+          }
+          g.globalAlpha = 1;
+        }
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      try {
+        void audioCtxRef.current?.close();
+      } catch {
+        /* already closed */
+      }
+      audioCtxRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind]);
+
+  useEffect(() => {
+    if (kind !== "audio") return;
+    const ctx = audioCtxRef.current;
+    if (playing && ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});
+  }, [playing, kind]);
+
   /** Show the bars and restart the auto-hide timer (hidden 2.6 s after the last move). */
   const wake = () => {
     setUiVisible(true);
@@ -68,6 +166,8 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
     const media = mediaRef.current;
     if (!media) return;
     if (media.paused) {
+      const ctx = audioCtxRef.current;
+      if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});
       void media.play().catch(() => setError("このファイルを再生できません（コーデック非対応の可能性）"));
     } else {
       media.pause();
@@ -158,9 +258,12 @@ export function MiniPlayer({ kind, path }: { kind: "video" | "audio"; path: stri
         ) : (
           <>
             <audio ref={mediaRef as React.RefObject<HTMLAudioElement>} {...common} />
-            <div className="mini-audio-art">
-              <Icon name={playing ? "pause" : "play"} size={26} />
-            </div>
+            <canvas ref={specRef} className="mini-audio-spectrum" />
+            {!playing ? (
+              <div className="mini-audio-art">
+                <Icon name={playing ? "pause" : "play"} size={26} />
+              </div>
+            ) : null}
           </>
         )}
         {error ? <div className="mini-error">{error}</div> : null}

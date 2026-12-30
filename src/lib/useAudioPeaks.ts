@@ -41,7 +41,9 @@ export function useAudioPeaks(url: string | null, size: number, fallbackSeed: st
       promise = new Promise<Float32Array | null>((resolve) => {
         queue.push(async () => {
           try {
-            const decoded = await decodePeaks(url, 96);
+            // Waveform cards only need the shape: decode at a low sample rate to
+            // keep the temporary AudioBuffer small.
+            const decoded = await decodePeaks(url, 96, { sampleRate: 11025 });
             resolve(decoded.peaks);
           } catch {
             resolve(null);

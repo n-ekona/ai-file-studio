@@ -35,10 +35,13 @@ const markDragCursor = (on: boolean) => {
 };
 
 /** A few thumbnails from inside a folder, so it previews itself without being opened. */
-function useFolderPreview(entry: FileEntry) {
+function useFolderPreview(entry: FileEntry, thumbSize: number) {
   const api = useStudio((s) => s.api);
   const epoch = useStudio((s) => s.thumbEpoch);
-  const cacheKey = `${entry.path}|${epoch}`;
+  // Each mosaic cell is about half the tile, so request only the pixels it shows.
+  const dpr = window.devicePixelRatio || 1;
+  const px = Math.min(512, Math.max(64, Math.round((thumbSize * dpr) / 2)));
+  const cacheKey = `${entry.path}|${epoch}|${px}`;
   const [urls, setUrls] = useState<string[]>(() => folderPreviewCache.get(cacheKey)?.urls ?? []);
 
   useEffect(() => {
@@ -53,7 +56,7 @@ function useFolderPreview(entry: FileEntry) {
     let req = folderPreviewInflight.get(cacheKey);
     if (!req) {
       req = api
-        .folderPreview(entry.path, { limit: 4, force: epoch > 0 })
+        .folderPreview(entry.path, { limit: 4, force: epoch > 0, px })
         .then((list) => list.map((t) => `${api.fileUrl(t.path)}&v=${entry.mtime}`))
         .catch(() => []);
       folderPreviewInflight.set(cacheKey, req);
@@ -67,15 +70,19 @@ function useFolderPreview(entry: FileEntry) {
     return () => {
       alive = false;
     };
-  }, [api, entry.isDir, entry.path, entry.mtime, epoch, cacheKey]);
+  }, [api, entry.isDir, entry.path, entry.mtime, epoch, cacheKey, px]);
 
   return urls;
 }
 
-function useThumb(entry: FileEntry) {
+function useThumb(entry: FileEntry, thumbSize: number) {
   const api = useStudio((s) => s.api);
   const epoch = useStudio((s) => s.thumbEpoch);
-  const px = entry.kind === "image" ? 320 : entry.ext === "pdf" ? 280 : 256;
+  // Ask for the pixels the tile actually shows (CSS size × device pixel ratio),
+  // so a small tile does not decode and hold a much larger thumbnail.
+  const dpr = window.devicePixelRatio || 1;
+  const shown = Math.max(32, thumbSize || 256);
+  const px = Math.min(1024, Math.max(64, Math.round(shown * dpr)));
   // mtime alone is not enough: a file restored from a backup or an archive keeps its old
   // timestamp, so the size and the reload epoch take part in the key as well.
   const key = `${entry.path}|${entry.mtime}|${entry.size}|${px}|${epoch}`;
@@ -131,7 +138,9 @@ function useThumb(entry: FileEntry) {
 function AudioMini({ entry, height }: { entry: FileEntry; height: number }) {
   const api = useStudio((s) => s.api);
   const url = api ? api.fileUrl(entry.path) : null;
-  const peaks = useAudioPeaks(isDesktop ? url : null, 96, entry.path);
+  // Very large audio would need a big temporary decode just for a card waveform.
+  const tooBig = entry.size > 60 * 1024 * 1024;
+  const peaks = useAudioPeaks(isDesktop && !tooBig ? url : null, 96, entry.path);
   const points = Array.from(peaks)
     .map((p, i) => `${(i / peaks.length) * 100},${50 - p * 48}`)
     .join(" ");
@@ -163,8 +172,8 @@ function FileCard({
   onMenu: (entry: FileEntry, x: number, y: number) => void;
   onDropPaths: (paths: string[], dest: string) => void;
 }) {
-  const thumb = useThumb(entry);
-  const previews = useFolderPreview(entry);
+  const thumb = useThumb(entry, thumbSize);
+  const previews = useFolderPreview(entry, thumbSize);
   const api = useStudio((s) => s.api);
   const renameTarget = useStudio((s) => s.renameTarget);
   const [renaming, setRenaming] = useState(renameTarget === entry.path);
@@ -481,7 +490,7 @@ function ContextMenu({
           <Icon name="eye" size={14} /> プレビュー<span className="menu-key">Space</span>
         </button>
       ) : null}
-      {(entry.kind === "video" || entry.kind === "audio") && single && isDesktop ? (
+      {(entry.kind === "video" || (entry.kind === "audio" && !/\.(mid|midi)$/i.test(entry.path))) && single && isDesktop ? (
         <button
           onClick={run(() =>
             void api
@@ -498,6 +507,11 @@ function ContextMenu({
       <button onClick={run(() => void store.createShortcuts(targets))}>
         <Icon name="link" size={14} /> ショートカットを作成
       </button>
+      {single && /\.(exe|lnk|msc|bat|cmd)$/i.test(entry.path) ? (
+        <button onClick={run(() => void store.runElevated(entry.path))}>
+          <Icon name="shield" size={14} /> 管理者として実行
+        </button>
+      ) : null}
       {allApps ? (
         <button onClick={run(() => void store.addApps(targets))}>
           <Icon name="grid" size={14} /> アプリ一覧に追加
@@ -541,7 +555,7 @@ function ContextMenu({
         const tag = window.prompt("タグを入力（#は不要）");
         if (tag) void store.addTag(tag, targets);
       })}>
-        <Icon name="tag" size={14} />30bf30b030924ed83051308b
+        <Icon name="tag" size={14} /> タグを付ける
       </button>
       <button onClick={run(() => void (api?.compressZip(targets).then((d) => { if (d) void api?.revealPath(d); }).catch(() => {})))}>
         <Icon name="archive" size={14} />　ZIPに圧縮

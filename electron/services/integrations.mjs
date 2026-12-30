@@ -174,9 +174,9 @@ export function makeIntegrations(db) {
           const gotState = u.searchParams.get("state");
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           res.end(
-            "<!doctype html><meta charset=\"utf-8\"><title>AI File Studio</title>" +
+            "<!doctype html><meta charset=\"utf-8\"><title>Ekona</title>" +
               "<body style=\"font-family:system-ui,sans-serif;padding:32px;background:#111;color:#eee\">" +
-              "<h2>Google カレンダーの連携</h2><p>この画面を閉じて AI File Studio に戻ってください。</p></body>",
+              "<h2>Google カレンダーの連携</h2><p>この画面を閉じて Ekona に戻ってください。</p></body>",
           );
           clearTimeout(timer);
           if (err) reject(new Error(`Google の認証がキャンセルされました: ${err}`));

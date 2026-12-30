@@ -92,7 +92,7 @@ export function createLanApiServer({
     const query = url.searchParams;
 
     if (req.method === "GET" && pathname === "/api/health") {
-      sendJson(res, 200, { ok: true, name: "AI File Studio", version, roots: allowedRoots() });
+      sendJson(res, 200, { ok: true, name: "Ekona", version, roots: allowedRoots() });
       return;
     }
 

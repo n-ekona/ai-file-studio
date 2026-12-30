@@ -553,6 +553,9 @@ export function createMockApi(): StudioApi {
     async openPath() {
       return true;
     },
+    async runElevated() {
+      return true;
+    },
     async openExternal() {
       return true;
     },

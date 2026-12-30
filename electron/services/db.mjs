@@ -8,6 +8,63 @@ import initSqlJs from "sql.js";
 
 const require = createRequire(import.meta.url);
 
+/** Tags the model sometimes echoes back from the prompt as placeholders. */
+const AI_TAG_BLOCKLIST = new Set([
+  "タグ", "tags", "tag", "タイトル", "title", "summary", "内容", "なし", "不明", "未分類",
+  "none", "null", "undefined", "n/a", "example", "サンプル", "例", "test", "テスト",
+]);
+
+/** Common clean-up: strip #, quotes, control chars and extra spaces. */
+export function cleanTagText(raw) {
+  return String(raw ?? "")
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/^[\s#＃]+/, "")
+    .replace(/^["'`「『【(\[（]+/, "")
+    .replace(/["'`」』】)\]）]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Any tag a user or the app may keep: short text with at least one letter or digit. */
+export function isUsableTag(tag) {
+  if (!tag) return false;
+  const len = [...tag].length;
+  return len >= 1 && len <= 40 && /[\p{L}\p{N}]/u.test(tag);
+}
+
+/** AI tags must be short nouns. Reject URLs, JSON bits, emoji-only strings, hashes and placeholders. */
+export function isGoodAiTag(raw) {
+  const tag = cleanTagText(raw);
+  if (!tag) return false;
+  const len = [...tag].length;
+  if (len > 16) return false;
+  if (!/^[\p{L}\p{N}](?:[\p{L}\p{N} ・\-_/+.]*[\p{L}\p{N}])?$/u.test(tag)) return false;
+  if (tag.includes("://") || /^www\./i.test(tag)) return false;
+  if (/^[0-9a-f]{8,}$/i.test(tag) || /^[0-9]+$/.test(tag)) return false;
+  if (tag.split(/\s+/).length > 4) return false;
+  const lower = tag.toLowerCase();
+  if (AI_TAG_BLOCKLIST.has(lower)) return false;
+  if (/^(日本語|英語)タグ/.test(tag)) return false;
+  return true;
+}
+
+/** Keep only good, unique AI tags (max 6). */
+export function cleanAiTags(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (!isGoodAiTag(raw)) continue;
+    const tag = cleanTagText(raw);
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS files (
   path TEXT PRIMARY KEY, name TEXT, dir TEXT, ext TEXT, kind TEXT,
@@ -60,8 +117,20 @@ export class StudioDb {
     }
     this.db = buf && buf.length ? new SQL.Database(buf) : new SQL.Database();
     this.db.run(SCHEMA);
+    this.pruneAiTags();
     this.persistNow();
     return this;
+  }
+
+  /** Remove AI tags that fail the tag rules (old garbage strings from earlier versions). */
+  pruneAiTags() {
+    try {
+      for (const row of this.all("SELECT DISTINCT tag FROM tags WHERE source = 'ai'")) {
+        if (!isGoodAiTag(row.tag)) this.run("DELETE FROM tags WHERE source = 'ai' AND tag = ?", [row.tag]);
+      }
+    } catch {
+      /* cleanup is best-effort */
+    }
   }
 
   all(sql, params = []) {
@@ -222,11 +291,15 @@ export class StudioDb {
 
   // ---------- tags / insights ----------
   setTag(filePath, tag, source = "user", confidence = null) {
-    const clean = String(tag).trim().replace(/^#/, "");
-    if (!clean) return;
+    if (source === "ai") {
+      if (!isGoodAiTag(tag)) return false;
+    }
+    const clean = cleanTagText(tag);
+    if (!isUsableTag(clean)) return false;
     this.run("INSERT OR REPLACE INTO tags (file_path,tag,source,confidence,created_at) VALUES (?,?,?,?,?)", [
       filePath, clean, source, confidence, Date.now(),
     ]);
+    return true;
   }
 
   removeTag(filePath, tag, source = "user") {
@@ -248,13 +321,13 @@ export class StudioDb {
   allTags() {
     return this.all(
       "SELECT tag, COUNT(*) as count, SUM(CASE WHEN source='ai' THEN 1 ELSE 0 END) as ai FROM tags GROUP BY tag ORDER BY count DESC LIMIT 200",
-    );
+    ).filter((r) => isUsableTag(r.tag));
   }
 
   setInsight(filePath, { summary, tags = [], model, confidence }) {
     this.run(
       "INSERT OR REPLACE INTO insights (file_path,summary,tags,model,confidence,created_at) VALUES (?,?,?,?,?,?)",
-      [filePath, summary || "", JSON.stringify(tags), model || "", confidence ?? null, Date.now()],
+      [filePath, summary || "", JSON.stringify(cleanAiTags(tags)), model || "", confidence ?? null, Date.now()],
     );
   }
 

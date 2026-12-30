@@ -113,6 +113,8 @@ export interface StudioApi {
   trash(paths: string[]): Promise<{ ok: boolean; path: string; error?: string }[]>;
   deletePaths(paths: string[]): Promise<{ ok: boolean; path: string; error?: string }[]>;
   openPath(path: string): Promise<boolean>;
+  /** Start an exe/lnk/msc/bat/cmd with the Windows administrator prompt (UAC). */
+  runElevated(path: string): Promise<boolean>;
   openExternal(url: string): Promise<boolean>;
   notify(title: string, body?: string): Promise<boolean>;
   integrationsStatus(): Promise<IntegrationStatus>;
@@ -146,7 +148,7 @@ export interface StudioApi {
   hash(path: string): Promise<string>;
 
   thumb(path: string, options?: Record<string, unknown>): Promise<{ key: string; path: string; cached: boolean }>;
-  folderPreview(path: string, options?: { limit?: number; force?: boolean }): Promise<{ key: string; path: string; cached: boolean }[]>;
+  folderPreview(path: string, options?: { limit?: number; force?: boolean; px?: number }): Promise<{ key: string; path: string; cached: boolean }[]>;
   clearThumbs(): Promise<{ count: number; bytes: number; dir?: string }>;
   thumbStats(): Promise<{ count: number; bytes: number; dir?: string }>;
   setThumbDir(dir: string): Promise<{ count: number; bytes: number; dir?: string; moved?: number }>;

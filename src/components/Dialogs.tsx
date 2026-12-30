@@ -554,9 +554,9 @@ export function Onboarding() {
     <div className="modal-overlay">
       <div className="modal onboarding">
         <div className="onboard-brand">
-          <div className="brand-mark">AI</div>
+          <div className="brand-mark">E</div>
           <div>
-            <h2>AI File Studio</h2>
+            <h2>Ekona</h2>
             <p className="muted small">大量のファイルを、人間とAIが一緒に理解するための環境</p>
           </div>
         </div>

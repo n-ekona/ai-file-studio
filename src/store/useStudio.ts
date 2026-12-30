@@ -124,6 +124,7 @@ interface StudioState {
   loadApps(force?: boolean): Promise<void>;
   setAppsSort(sort: "name" | "date" | "dir"): void;
   launchApp(path: string): Promise<void>;
+  runElevated(path: string): Promise<void>;
   addAppsFromFolders(paths: string[]): Promise<void>;
   addApps(paths: string[]): Promise<void>;
   createShortcuts(paths: string[]): Promise<void>;
@@ -684,6 +685,16 @@ export const useStudio = create<StudioState>()((set, get) => ({
       const msg = (err as Error).message;
       get().toast(msg, "error");
       get().notifyDesktop("アプリを起動できませんでした", `${name}: ${msg}`);
+    }
+  },
+
+  async runElevated(path) {
+    const name = basename(path).replace(/\.(exe|lnk|msc|bat|cmd)$/i, "");
+    try {
+      await get().api?.runElevated(path);
+      get().toast(`「${name}」を管理者として実行しました`, "success");
+    } catch (err) {
+      get().toast((err as Error).message, "error");
     }
   },
 

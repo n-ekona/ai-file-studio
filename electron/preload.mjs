@@ -80,6 +80,7 @@ const api = {
   trash: (paths) => call("fs:trash", { paths }),
   deletePaths: (paths) => call("fs:delete", { paths }),
   openPath: (path) => call("fs:open", { path }),
+  runElevated: (path) => call("fs:runElevated", { path }),
   openExternal: (url) => call("app:openExternal", { url }),
   notify: (title, body) => call("app:notify", { title, body }),
   integrationsStatus: () => call("integrations:status"),

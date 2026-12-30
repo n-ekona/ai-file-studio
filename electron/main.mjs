@@ -11,7 +11,7 @@ import { Readable } from "node:stream";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import os from "node:os";
 
-import { StudioDb } from "./services/db.mjs";
+import { StudioDb, cleanAiTags } from "./services/db.mjs";
 import * as fsSvc from "./services/fs-service.mjs";
 import { addApps, listApps, removeApp, saveAppFolders, scanAppFolder } from "./services/apps-service.mjs";
 import { createAppIconResolver } from "./services/app-icons.mjs";
@@ -33,7 +33,17 @@ import { makeIntegrations } from "./services/integrations.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDev = !app.isPackaged;
 
-app.setName("AI File Studio");
+app.setName("Ekona");
+// One-time carry-over from the old app name: keep settings, DB and thumbnails.
+try {
+  if (process.env.APPDATA) {
+    const oldDir = path.join(process.env.APPDATA, "AI File Studio");
+    const newDir = path.join(process.env.APPDATA, "Ekona");
+    if (fs.existsSync(oldDir) && !fs.existsSync(newDir)) fs.renameSync(oldDir, newDir);
+  }
+} catch {
+  /* if the move fails the app still starts */
+}
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "appfile",
@@ -858,6 +868,33 @@ function registerIpc() {
     if (err) throw new Error(err);
     return true;
   });
+  // Start a program with the Windows administrator (UAC) prompt. The user still has to
+  // approve the prompt. A cancel comes back as an error so the UI can show a toast.
+  handle("fs:runElevated", async (args) => {
+    const target = String(args?.path || "");
+    if (!target) throw new Error("実行するファイルがありません");
+    if (process.platform !== "win32") throw new Error("管理者として実行は Windows でのみ利用できます");
+    const ext = path.extname(target).toLowerCase();
+    if (![".exe", ".lnk", ".msc", ".bat", ".cmd"].includes(ext)) {
+      throw new Error("管理者として実行できるのは exe / lnk / msc / bat / cmd ファイルだけです");
+    }
+    const st = await fsp.stat(target).catch(() => null);
+    if (!st || st.isDirectory()) throw new Error("ファイルが見つかりません");
+    const quote = (v) => `'${String(v).replace(/'/g, "''")}'`;
+    const ps = `Start-Process -FilePath ${quote(target)} -Verb RunAs`;
+    const { promisify } = await import("node:util");
+    try {
+      await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], {
+        windowsHide: true,
+        timeout: 60_000,
+      });
+      return true;
+    } catch (err) {
+      const text = `${err?.stderr || ""} ${err?.message || ""}`;
+      if (/cancel|取消|キャンセル/i.test(text)) throw new Error("管理者としての実行が取り消されました");
+      throw new Error("管理者として実行できませんでした");
+    }
+  });
   handle("fs:reveal", async (args) => {
     shell.showItemInFolder(args.path);
     return true;
@@ -1035,6 +1072,7 @@ function registerIpc() {
     if (!dir) return [];
     const limit = Math.min(6, Math.max(1, Number(args?.options?.limit) || 4));
     const force = !!args?.options?.force;
+    const px = Math.min(512, Math.max(32, Math.round(Number(args?.options?.px) || 200)));
     let entries = [];
     try {
       const res = await fsSvc.listFolder(dir, { offset: 0, limit: 80, sort: "name", order: "asc" });
@@ -1048,7 +1086,7 @@ function registerIpc() {
     const out = [];
     for (const e of picks) {
       try {
-        out.push(await services.thumbs.get(e.path, { mtime: e.mtime, size: e.size, px: 200, force }));
+        out.push(await services.thumbs.get(e.path, { mtime: e.mtime, size: e.size, px, force }));
       } catch {
         /* unreadable or unsupported media: just skip it */
       }
@@ -1125,7 +1163,11 @@ function registerIpc() {
     return services.db.getSmartViews();
   });
   handle("tags:set", async (args) => {
-    for (const p of args.paths) services.db.setTag(p, args.tag, args.source || "user", args.confidence ?? null);
+    let added = 0;
+    for (const p of args.paths) {
+      if (services.db.setTag(p, args.tag, args.source || "user", args.confidence ?? null)) added++;
+    }
+    if (!added) throw new Error("このタグは追加できません（1〜40文字で、文字か数字を含めてください）");
     return services.db.tagsFor(args.paths);
   });
   handle("tags:remove", async (args) => {
@@ -1235,14 +1277,16 @@ function registerIpc() {
     });
     for (const r of results) {
       if (!r.ok) continue;
+      const tags = cleanAiTags(r.tags);
+      r.tags = tags;
       services.db.setInsight(r.path, {
         summary: r.summary,
-        tags: r.tags,
+        tags,
         model: r.model,
         confidence: r.confidence,
       });
-      for (const tag of r.tags) services.db.setTag(r.path, tag, "ai", r.confidence);
-      if (r.tags.length) services.db.setTag(r.path, "AI解析済み", "ai", 1);
+      for (const tag of tags) services.db.setTag(r.path, tag, "ai", r.confidence);
+      if (tags.length) services.db.setTag(r.path, "AI解析済み", "ai", 1);
     }
     return { results, tags: services.db.allTags() };
   });
@@ -1402,7 +1446,7 @@ function registerIpc() {
   });
   handle("app:notify", async (args) => {
     if (!Notification.isSupported()) return false;
-    const title = String(args?.title || "AI File Studio");
+    const title = String(args?.title || "Ekona");
     const body = String(args?.body || "");
     const note = new Notification({ title, body });
     note.on("click", () => {
@@ -1659,7 +1703,7 @@ function createWindow() {
     // Only the glass theme wants the system acrylic backdrop.
     ...(process.platform === "win32" ? { backgroundMaterial: startGlass ? "acrylic" : "none" } : {}),
     show: false,
-    title: "AI File Studio",
+    title: "Ekona",
     icon: appIconPath(),
     // Frameless: the app draws its own title bar and caption buttons, so the window
     // never shows the stock Windows chrome / a default tab strip.
@@ -1932,7 +1976,7 @@ app.whenReady().then(async () => {
   });
 }).catch((err) => {
   console.error("Fatal startup error:", err);
-  dialog.showErrorBox("AI File Studio を起動できませんでした", String(err?.stack || err));
+  dialog.showErrorBox("Ekona を起動できませんでした", String(err?.stack || err));
   app.quit();
 });
 

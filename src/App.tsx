@@ -421,6 +421,18 @@ export default function App() {
       if (e.key === " " || e.key === "Spacebar") {
         const sel = store.selection[store.selection.length - 1];
         const entry = store.listing.entries.find((x) => x.path === sel);
+        // Preview is already open on a video/audio/MIDI: Space toggles playback.
+        if (
+          entry &&
+          !entry.isDir &&
+          (entry.kind === "video" || entry.kind === "audio") &&
+          store.settings.previewOpen &&
+          store.rightTab === "preview"
+        ) {
+          e.preventDefault();
+          window.dispatchEvent(new Event("studio:preview-play-pause"));
+          return;
+        }
         if (entry && !entry.isDir && entry.kind === "image") {
           e.preventDefault();
           store.setLightbox(entry.path);
@@ -496,8 +508,8 @@ export default function App() {
   if (!ready) {
     return (
       <div className="splash">
-        <div className="brand-mark big">AI</div>
-        <h1>AI File Studio</h1>
+        <div className="brand-mark big">E</div>
+        <h1>Ekona</h1>
         <p className="muted">ファイルインデックスを読み込んでいます…</p>
         <span className="spinner" />
       </div>
