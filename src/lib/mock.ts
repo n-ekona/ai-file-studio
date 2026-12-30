@@ -314,6 +314,7 @@ export function createMockApi(): StudioApi {
     lanPort: 47831,
     lanToken: "",
     notifications: true,
+    openNotifications: true,
     listRowWidth: 0,
   };
 

@@ -701,6 +701,17 @@ export function SettingsModal() {
                 />
                 <span>デスクトップ通知を表示（圧縮完了・アップデート・アプリ起動・失敗など）</span>
               </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={settings.openNotifications !== false}
+                  disabled={settings.notifications === false}
+                  onChange={(e) =>
+                    void useStudio.getState().patchSettings({ openNotifications: e.target.checked })
+                  }
+                />
+                <span>何を開いたかの通知を表示（アプリを起動したときにお知らせします）</span>
+              </label>
             </div>
           ) : null}
 

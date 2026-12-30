@@ -1,11 +1,113 @@
-// Background indexer: walks permitted roots in the main process, batches rows into SQLite.
-// Never loads file contents; metadata only.
+// Background indexer: walks permitted roots and batches rows into SQLite.
+// The walk runs in the Rust helper (native/aifs-core scan) when it is available, so the
+// Electron main process only writes rows instead of calling readdir/stat per entry.
+// Falls back to the JavaScript walk when Rust is missing or the helper fails.
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { kindOf, extOf } from "./kinds.mjs";
-import { SKIP_INDEX_DIRS } from "./fs-service.mjs";
+import { SKIP_INDEX_DIRS, nativeCorePath } from "./fs-service.mjs";
+
+/** Native walk. Resolves null when the helper cannot be used, so the JS walk runs. */
+function scanNative(nativeExe, db, root, { maxFiles, depth, onProgress, signal }) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(nativeExe, ["scan", root, String(maxFiles), String(depth)], {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {
+      resolve(null);
+      return;
+    }
+    let batch = [];
+    let indexed = 0;
+    let dirs = 0;
+    let partial = "";
+    let cancelled = false;
+    const flush = () => {
+      if (!batch.length) return;
+      db.upsertFiles(batch);
+      batch = [];
+    };
+    const onAbort = () => {
+      cancelled = true;
+      try {
+        child.kill();
+      } catch {
+        /* already gone */
+      }
+    };
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const handleLine = (line) => {
+      const text = line.trim();
+      if (!text) return;
+      let obj;
+      try {
+        obj = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (obj.progress) {
+        indexed = obj.progress.indexed ?? indexed;
+        dirs = obj.progress.dirs ?? dirs;
+        flush();
+        onProgress?.({ root, indexed, dirs });
+        return;
+      }
+      if (typeof obj.path !== "string") return;
+      const name = String(obj.name || path.basename(obj.path));
+      batch.push({
+        path: obj.path,
+        name,
+        dir: String(obj.dir || path.dirname(obj.path)),
+        ext: extOf(name),
+        kind: kindOf(name, false),
+        size: Number(obj.size) || 0,
+        mtime: Math.round(Number(obj.mtime) || 0),
+        ctime: Math.round(Number(obj.ctime) || 0),
+      });
+    };
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      partial += chunk;
+      const lines = partial.split(/\r?\n/);
+      partial = lines.pop() || "";
+      for (const line of lines) handleLine(line);
+    });
+    let settled = false;
+    const finish = (failed) => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener("abort", onAbort);
+      if (partial.trim()) handleLine(partial);
+      // Helper failed before producing any row: let the JS walker handle this root.
+      if (failed && !cancelled && indexed === 0 && batch.length === 0) {
+        resolve(null);
+        return;
+      }
+      flush();
+      db.recordScan(root, indexed);
+      db.persistNow();
+      onProgress?.({ root, indexed, dirs, done: true });
+      resolve({ root, indexed, dirs, cancelled });
+    };
+    child.on("error", () => finish(true));
+    child.on("close", (code) => finish(cancelled ? false : code !== 0));
+  });
+}
 
 export async function scanRoot(db, root, { maxFiles = 200_000, depth = 24, onProgress, signal } = {}) {
+  const nativeExe = nativeCorePath();
+  if (nativeExe) {
+    const res = await scanNative(nativeExe, db, root, { maxFiles, depth, onProgress, signal });
+    if (res) return res;
+  }
+
   let visited = 0;
   let dirs = 0;
   let batch = [];

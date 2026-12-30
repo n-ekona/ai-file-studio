@@ -247,6 +247,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lanPort: 47831,
   lanToken: "",
   notifications: true,
+  openNotifications: true,
   listRowWidth: 0,
 };
 
@@ -681,8 +682,10 @@ export const useStudio = create<StudioState>()((set, get) => ({
     const name = basename(path).replace(/\.(exe|lnk)$/i, "");
     try {
       await get().api?.openPath(path);
-      get().toast(`「${name}」を起動しました`, "success");
-      get().notifyDesktop("アプリを起動しました", name);
+      const st = get();
+      st.toast(`「${name}」を起動しました`, "success");
+      // Opening notifications can be turned off on their own in Settings.
+      if (st.settings.openNotifications !== false) st.notifyDesktop("アプリを起動しました", name);
     } catch (err) {
       const msg = (err as Error).message;
       get().toast(msg, "error");

@@ -79,6 +79,7 @@ export const DEFAULT_SETTINGS = {
   lanPort: 47831,
   lanToken: "",           // generated when LAN access is enabled
   notifications: true,    // desktop notifications
+  openNotifications: true, // desktop notification that says which app was opened
   listRowWidth: 0,        // px, 0 = full width (list / details view)
   pinnedDefaultsAdded: false, // default pins (Trash / Downloads) were added once
 };

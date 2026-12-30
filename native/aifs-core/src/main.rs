@@ -5,7 +5,11 @@
 // folders. It prints one JSON object on stdout.
 //
 //   aifs-core folder-size <path> [limit_files] [time_budget_ms]
+//   aifs-core scan <root> [max_files] [max_depth]
 //   aifs-core compress-video <input> <dest> <target_mb> [ffmpeg_path]
+//
+// scan prints one JSON line per file and progress lines. The Electron indexer uses
+// it so walking the folder tree happens here instead of in the JS main process.
 //
 // compress-video drives FFmpeg from Rust: one libx264 pass instead of two, which is
 // about a quarter faster than the old two-pass encode. Progress lines look like
@@ -13,10 +17,10 @@
 
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 struct Totals {
     bytes: u64,
@@ -70,6 +74,120 @@ fn folder_size(root: &Path, limit: u64, budget: Duration) -> Totals {
         }
     }
     totals
+}
+
+const SKIP_SCAN_DIRS: &[&str] = &[
+    "$recycle.bin",
+    "system volume information",
+    "node_modules",
+    ".git",
+    ".svn",
+    ".hg",
+    ".cache",
+    "windows",
+    "winsxs",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "appdata",
+    "anaconda3",
+    "site-packages",
+    "__pycache__",
+    ".venv",
+    "venv",
+];
+
+fn system_time_ms(t: std::io::Result<SystemTime>) -> u64 {
+    t.ok()
+        .and_then(|v| v.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Walks a folder tree and prints one JSON line per file, plus progress lines.
+/// Returns (files, dirs). The rules match the JS walker in electron/services/indexer.mjs:
+/// hidden folders and known build/system folders are skipped, depth is limited.
+fn scan_folder(root: &Path, max_files: u64, max_depth: usize) -> (u64, u64) {
+    let stdout = std::io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    let mut files: u64 = 0;
+    let mut dirs: u64 = 0;
+    let mut last_report: u64 = 0;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    while let Some((current, level)) = stack.pop() {
+        if files >= max_files {
+            break;
+        }
+        let entries = match fs::read_dir(&current) {
+            Ok(entries) => entries,
+            Err(_) => continue, // permission denied / missing: skip this branch only
+        };
+        dirs += 1;
+        let dir_text = json_escape(&current.to_string_lossy());
+        let mut subdirs: Vec<PathBuf> = Vec::new();
+        for entry in entries.flatten() {
+            let name_os = entry.file_name();
+            let name = name_os.to_string_lossy();
+            let file_type = match entry.file_type() {
+                Ok(t) => t,
+                Err(_) => continue,
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                if level < max_depth {
+                    let lower = name.to_lowercase();
+                    if lower.starts_with('.') || SKIP_SCAN_DIRS.contains(&lower.as_str()) {
+                        continue;
+                    }
+                    subdirs.push(entry.path());
+                }
+                continue;
+            }
+            if !file_type.is_file() {
+                continue;
+            }
+            let meta = match entry.metadata() {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            let mtime = system_time_ms(meta.modified());
+            let ctime = match meta.created() {
+                Ok(v) => system_time_ms(Ok(v)),
+                Err(_) => mtime,
+            };
+            if writeln!(
+                out,
+                "{{\"path\":\"{}\",\"name\":\"{}\",\"dir\":\"{}\",\"size\":{},\"mtime\":{},\"ctime\":{}}}",
+                json_escape(&entry.path().to_string_lossy()),
+                json_escape(&name),
+                dir_text,
+                meta.len(),
+                mtime,
+                ctime
+            )
+            .is_err()
+            {
+                return (files, dirs); // stdout closed: stop early
+            }
+            files += 1;
+            if files >= max_files {
+                break;
+            }
+            if files - last_report >= 500 {
+                last_report = files;
+                let _ = writeln!(out, "{{\"progress\":{{\"indexed\":{},\"dirs\":{}}}}}", files, dirs);
+                let _ = out.flush();
+            }
+        }
+        for sub in subdirs {
+            stack.push((sub, level + 1));
+        }
+    }
+    let _ = writeln!(out, "{{\"progress\":{{\"indexed\":{},\"dirs\":{}}}}}", files, dirs);
+    let _ = out.flush();
+    (files, dirs)
 }
 
 /// JSON string escape for the path we echo back.
@@ -309,6 +427,7 @@ fn compress_video(
 
 fn usage() -> ! {
     eprintln!("usage: aifs-core folder-size <path> [limit_files] [time_budget_ms]");
+    eprintln!("       aifs-core scan <root> [max_files] [max_depth]");
     eprintln!("       aifs-core compress-video <input> <dest> <target_mb> [ffmpeg_path]");
     std::process::exit(2);
 }
@@ -336,6 +455,12 @@ fn main() {
                 totals.complete,
                 started.elapsed().as_millis()
             );
+        }
+        "scan" => {
+            let root = PathBuf::from(&args[1]);
+            let max_files: u64 = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(200_000);
+            let max_depth: usize = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(24);
+            scan_folder(&root, max_files, max_depth);
         }
         "compress-video" => {
             if args.len() < 4 {

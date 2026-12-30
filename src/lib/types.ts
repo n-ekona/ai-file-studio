@@ -210,6 +210,8 @@ export interface AppSettings {
   lanToken: string;
   /** デスクトップ通知（圧縮完了・更新・アプリ起動など） */
   notifications: boolean;
+  /** アプリを開いたときの通知（何を開いたか）を表示するか */
+  openNotifications: boolean;
   /** リスト・詳細表示の1行の幅（px）。0 で全幅 */
   listRowWidth: number;
 }
